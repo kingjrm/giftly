@@ -1,4 +1,4 @@
-# Merrymaker
+# Giftly
 
 A private, account-free Christmas gift exchange built with Next.js, TypeScript, Tailwind CSS, Framer Motion, and Supabase.
 

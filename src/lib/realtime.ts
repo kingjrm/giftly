@@ -1,15 +1,15 @@
 type Listener = () => void;
 
 type GlobalRealtime = typeof globalThis & {
-  __merrymakerListeners?: Map<string, Set<Listener>>;
+  __giftlyListeners?: Map<string, Set<Listener>>;
 };
 
 function listenerMap() {
   const g = globalThis as GlobalRealtime;
-  if (!g.__merrymakerListeners) {
-    g.__merrymakerListeners = new Map<string, Set<Listener>>();
+  if (!g.__giftlyListeners) {
+    g.__giftlyListeners = new Map<string, Set<Listener>>();
   }
-  return g.__merrymakerListeners;
+  return g.__giftlyListeners;
 }
 
 export function subscribeEventUpdates(code: string, listener: Listener) {

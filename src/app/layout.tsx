@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Merrymaker — Secret Santa Made Simple",
+  title: "Giftly — Secret Santa Made Simple",
   description: "A cheerful, private, no-fuss Secret Santa gift exchange.",
 };
 

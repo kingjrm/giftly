@@ -167,7 +167,9 @@ export default function Home() {
       let resolvedParticipantToken = participantToken;
       if (!managerToken && !resolvedParticipantToken) {
         try {
-          const savedAccess = window.localStorage.getItem(`merrymaker-access-${eventCode.toUpperCase()}`);
+          const savedAccess =
+            window.localStorage.getItem(`giftly-access-${eventCode.toUpperCase()}`) ||
+            window.localStorage.getItem(`merrymaker-access-${eventCode.toUpperCase()}`);
           if (savedAccess) resolvedParticipantToken = savedAccess;
         } catch {
           // Ignore localStorage failures
@@ -182,6 +184,7 @@ export default function Home() {
       // If saved local token became invalid (e.g., organizer unlocked the name), clear stale token
       if (!managerToken && resolvedParticipantToken && data.role === "visitor") {
         try {
+          window.localStorage.removeItem(`giftly-access-${data.event.code}`);
           window.localStorage.removeItem(`merrymaker-access-${data.event.code}`);
         } catch {
           // Ignore
@@ -199,7 +202,9 @@ export default function Home() {
 
       if (managerToken) {
         try {
-          const savedLinks = window.localStorage.getItem(`merrymaker-invites-${data.event.code}`);
+          const savedLinks =
+            window.localStorage.getItem(`giftly-invites-${data.event.code}`) ||
+            window.localStorage.getItem(`merrymaker-invites-${data.event.code}`);
           if (savedLinks) setInviteLinks(JSON.parse(savedLinks) as Invite[]);
         } catch {
           // Ignore
@@ -254,6 +259,7 @@ export default function Home() {
       // Handle organizer unlocking this participant while they were viewing
       if (active.role === "participant" && data.role === "visitor") {
         try {
+          window.localStorage.removeItem(`giftly-access-${data.event.code}`);
           window.localStorage.removeItem(`merrymaker-access-${data.event.code}`);
         } catch {
           // Ignore
@@ -407,7 +413,7 @@ export default function Home() {
         body: JSON.stringify({ name: eventName, partyDate: partyDate || null, participants: finalNames }),
       });
       setInviteLinks(result.participantLinks);
-      window.localStorage.setItem(`merrymaker-invites-${result.code}`, JSON.stringify(result.participantLinks));
+      window.localStorage.setItem(`giftly-invites-${result.code}`, JSON.stringify(result.participantLinks));
       setDraftNames([]);
       setNewName("");
       updateQuery(result.code, { organizer: result.organizerToken });
@@ -444,7 +450,7 @@ export default function Home() {
         setInviteLinks((current) => {
           const filtered = current.filter((item) => item.name !== result.participantLink.name);
           const updated = [...filtered, result.participantLink];
-          window.localStorage.setItem(`merrymaker-invites-${exchange.event.code}`, JSON.stringify(updated));
+          window.localStorage.setItem(`giftly-invites-${exchange.event.code}`, JSON.stringify(updated));
           return updated;
         });
         if (action === "unlock") {
@@ -457,7 +463,7 @@ export default function Home() {
             action === "remove"
               ? current.filter((invite) => invite.name !== body.name && invite.name !== oldName)
               : current.map((invite) => (invite.name === oldName ? { ...invite, name: String(body.name) } : invite));
-          window.localStorage.setItem(`merrymaker-invites-${exchange.event.code}`, JSON.stringify(updated));
+          window.localStorage.setItem(`giftly-invites-${exchange.event.code}`, JSON.stringify(updated));
           return updated;
         });
       }
@@ -480,7 +486,7 @@ export default function Home() {
         { method: "POST", body: JSON.stringify({ participantId: person.id }) },
       );
       try {
-        window.localStorage.setItem(`merrymaker-access-${exchange.event.code}`, result.accessToken);
+        window.localStorage.setItem(`giftly-access-${exchange.event.code}`, result.accessToken);
       } catch {
         // Ignore
       }
@@ -656,7 +662,7 @@ export default function Home() {
           <span className="flex h-8 w-8 items-center justify-center rounded-full bg-holly text-white shadow-sm transition group-hover:scale-105 group-hover:rotate-6 sm:h-9 sm:w-9">
             <Gift size={17} strokeWidth={2.1} />
           </span>
-          <span className="font-display text-2xl tracking-wide text-pine-dark">Merrymaker</span>
+          <span className="font-display text-2xl tracking-wide text-pine-dark">Giftly</span>
         </button>
 
         <div className="flex items-center gap-2">
