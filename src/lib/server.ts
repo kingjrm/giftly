@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 
 export function supabase() {
@@ -12,38 +12,8 @@ export function supabase() {
   });
 }
 
-function signingSecret() {
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!key) {
-    throw new Error("Supabase is not configured. Add the project URL and service role key to .env.local.");
-  }
-  return key;
-}
-
 export function hashToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
-}
-
-export function signParticipantToken(eventId: string, participantId: string) {
-  const sig = createHmac("sha256", signingSecret())
-    .update(`participant:${eventId}:${participantId}`)
-    .digest("base64url");
-  return `p1.${participantId}.${sig}`;
-}
-
-export function verifyParticipantToken(eventId: string, token: string): string | null {
-  if (!token.startsWith("p1.")) return null;
-  const parts = token.split(".");
-  if (parts.length !== 3) return null;
-  const [, participantId, sig] = parts;
-  if (!participantId || !sig) return null;
-  const expected = createHmac("sha256", signingSecret())
-    .update(`participant:${eventId}:${participantId}`)
-    .digest("base64url");
-  const actualBuf = Buffer.from(sig);
-  const expectedBuf = Buffer.from(expected);
-  if (actualBuf.length !== expectedBuf.length) return null;
-  return timingSafeEqual(actualBuf, expectedBuf) ? participantId : null;
 }
 
 export function newToken() {
@@ -68,22 +38,12 @@ export async function getEvent(code: string) {
 
 export async function participantForToken(eventId: string, token: string) {
   if (!token) return null;
-  const signedId = verifyParticipantToken(eventId, token);
-  if (signedId) {
-    const { data, error } = await supabase()
-      .from("participants")
-      .select("id, name, assigned_to")
-      .eq("event_id", eventId)
-      .eq("id", signedId)
-      .maybeSingle();
-    if (error) throw error;
-    return data;
-  }
+  const hashed = hashToken(token);
   const { data, error } = await supabase()
     .from("participants")
     .select("id, name, assigned_to")
     .eq("event_id", eventId)
-    .eq("access_token_hash", hashToken(token))
+    .in("access_token_hash", [hashed, `claimed:${hashed}`])
     .maybeSingle();
   if (error) throw error;
   return data;

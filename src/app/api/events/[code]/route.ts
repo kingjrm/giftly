@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import {
-  apiError, bearer, getEvent, hashToken, participantForToken, signedWishlist, supabase,
+  apiError, bearer, getEvent, hashToken, newToken, participantForToken, signedWishlist, supabase,
 } from "@/lib/server";
 
 type Params = { params: Promise<{ code: string }> };
@@ -14,7 +14,7 @@ export async function GET(request: Request, { params }: Params) {
     const isOrganizer = Boolean(token && hashToken(token) === event.organizer_token_hash);
     const participant = isOrganizer ? null : await participantForToken(event.id, token);
     const { data: participants, error } = await supabase().from("participants")
-      .select("id, name").eq("event_id", event.id).order("created_at");
+      .select("id, name, access_token_hash").eq("event_id", event.id).order("created_at");
     if (error) throw error;
 
     let assignedRecipient = null;
@@ -32,7 +32,11 @@ export async function GET(request: Request, { params }: Params) {
     }
     return Response.json({
       event: { code: event.code, name: event.name, partyDate: event.party_date, status: event.status },
-      participants,
+      participants: (participants ?? []).map((p) => ({
+        id: p.id,
+        name: p.name,
+        claimed: p.access_token_hash.startsWith("claimed:"),
+      })),
       role: isOrganizer ? "organizer" : participant ? "participant" : "visitor",
       participant: participant ? { id: participant.id, name: participant.name } : null,
       assignedRecipient,
@@ -52,11 +56,23 @@ export async function PATCH(request: Request, { params }: Params) {
     if (!event || !token || hashToken(token) !== event.organizer_token_hash) {
       return Response.json({ error: "Organizer access is required." }, { status: 403 });
     }
+    const body = await request.json();
+    const db = supabase();
+    if (body.action === "unlock") {
+      const freshToken = newToken();
+      const { data: updated, error } = await db.from("participants")
+        .update({ access_token_hash: hashToken(freshToken) })
+        .eq("event_id", event.id)
+        .eq("id", body.id)
+        .select("name")
+        .maybeSingle();
+      if (error) throw error;
+      if (!updated) return Response.json({ error: "Participant not found." }, { status: 404 });
+      return Response.json({ participantLink: { name: updated.name, token: freshToken } });
+    }
     if (event.status !== "setup") {
       return Response.json({ error: "The participant list is locked after the draw." }, { status: 409 });
     }
-    const body = await request.json();
-    const db = supabase();
     if (body.action === "event") {
       const eventName = typeof body.name === "string" ? body.name.trim().slice(0, 100) : "";
       if (!eventName) return Response.json({ error: "Enter an event name." }, { status: 400 });
