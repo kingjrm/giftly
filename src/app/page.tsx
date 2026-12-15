@@ -4,16 +4,33 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  ArrowDown, ArrowLeft, ArrowUpRight, Check, ChevronRight, Copy, Gift,
-  Link2, LoaderCircle, LockKeyhole, Pencil, Plus, Printer, RefreshCw,
-  Sparkles, Trash2, Upload, Users, X,
+  ArrowLeft,
+  Calendar,
+  Check,
+  Copy,
+  Download,
+  Eye,
+  EyeOff,
+  Gift,
+  KeyRound,
+  Link2,
+  LoaderCircle,
+  LockKeyhole,
+  Pencil,
+  Plus,
+  Printer,
+  RefreshCw,
+  Sparkles,
+  Trash2,
+  Upload,
+  Users,
+  X,
 } from "lucide-react";
+import { Snowfall } from "@/components/Snowfall";
+import { FestiveGift } from "@/components/FestiveGift";
+import { Wish, WishlistCard } from "@/components/WishlistCard";
 
 type Person = { id: string; name: string };
-type Wish = {
-  id: string; title: string; description: string; productUrl: string | null;
-  price: number | null; imageUrl: string | null;
-};
 type Exchange = {
   event: { code: string; name: string; partyDate: string | null; status: "setup" | "drawn" };
   participants: Person[];
@@ -24,11 +41,30 @@ type Exchange = {
   recipientWishlist: Wish[] | null;
 };
 type Invite = { name: string; token: string };
-type WishForm = { title: string; description: string; productUrl: string; price: string; imagePath: string; imageUrl: string };
-const emptyWish: WishForm = { title: "", description: "", productUrl: "", price: "", imagePath: "", imageUrl: "" };
+type WishForm = {
+  title: string;
+  description: string;
+  productUrl: string;
+  price: string;
+  imagePath: string;
+  imageUrl: string;
+};
+
+const emptyWish: WishForm = {
+  title: "",
+  description: "",
+  productUrl: "",
+  price: "",
+  imagePath: "",
+  imageUrl: "",
+};
 
 function displayDate(value: string) {
-  return new Date(value).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" });
+  return new Date(value).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
 }
 
 function daysUntil(value: string) {
@@ -38,6 +74,26 @@ function daysUntil(value: string) {
 
 function eventUrl(code: string) {
   return `${window.location.origin}${window.location.pathname}?event=${encodeURIComponent(code)}`;
+}
+
+function parseCodeOrUrl(raw: string): { code: string; access: string; organizer: string } | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.includes("?") || trimmed.startsWith("http")) {
+    try {
+      const url = new URL(trimmed.startsWith("http") ? trimmed : `https://example.com/${trimmed.replace(/^\//, "")}`);
+      const event = url.searchParams.get("event")?.trim().toUpperCase() || "";
+      if (!event) return null;
+      return {
+        code: event,
+        access: url.searchParams.get("access") || "",
+        organizer: url.searchParams.get("organizer") || "",
+      };
+    } catch {
+      return null;
+    }
+  }
+  return { code: trimmed.toUpperCase(), access: "", organizer: "" };
 }
 
 async function requestJson(url: string, token?: string, init?: RequestInit) {
@@ -56,22 +112,34 @@ async function requestJson(url: string, token?: string, init?: RequestInit) {
 
 export default function Home() {
   const [exchange, setExchange] = useState<Exchange | null>(null);
-  const [code, setCode] = useState("");
+  const [codeInput, setCodeInput] = useState("");
   const [accessToken, setAccessToken] = useState("");
   const [organizerToken, setOrganizerToken] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [showCreate, setShowCreate] = useState(false);
-  const [eventName, setEventName] = useState("The Christmas Exchange");
+
+  // Landing tabs
+  const [homeTab, setHomeTab] = useState<"create" | "open">("create");
+  const [eventName, setEventName] = useState("Christmas Gift Exchange");
   const [partyDate, setPartyDate] = useState("");
   const [draftNames, setDraftNames] = useState<string[]>([]);
   const [newName, setNewName] = useState("");
+
+  // Organizer state
   const [inviteLinks, setInviteLinks] = useState<Invite[]>([]);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [editingPerson, setEditingPerson] = useState<Person | null>(null);
   const [editName, setEditName] = useState("");
+  const [editingEvent, setEditingEvent] = useState(false);
+  const [editEventName, setEditEventName] = useState("");
+  const [editEventDate, setEditEventDate] = useState("");
   const [showDraw, setShowDraw] = useState(false);
   const [drawing, setDrawing] = useState(false);
+
+  // Participant state
+  const [participantTab, setParticipantTab] = useState<"match" | "wishlist">("match");
+  const [matchRevealed, setMatchRevealed] = useState(false);
   const [wishForm, setWishForm] = useState<WishForm>(emptyWish);
   const [editingWishId, setEditingWishId] = useState<string | null>(null);
 
@@ -79,11 +147,25 @@ export default function Home() {
     setBusy(true);
     setError("");
     try {
-      const data: Exchange = await requestJson(`/api/events/${encodeURIComponent(eventCode)}`, managerToken || participantToken || undefined);
+      const data: Exchange = await requestJson(
+        `/api/events/${encodeURIComponent(eventCode)}`,
+        managerToken || participantToken || undefined,
+      );
       setExchange(data);
-      setCode(data.event.code);
+      setCodeInput(data.event.code);
       setAccessToken(participantToken);
       setOrganizerToken(managerToken);
+      setParticipantTab(data.event.status === "drawn" ? "match" : "wishlist");
+      setMatchRevealed(false);
+
+      if (managerToken) {
+        try {
+          const savedLinks = window.localStorage.getItem(`merrymaker-invites-${data.event.code}`);
+          if (savedLinks) setInviteLinks(JSON.parse(savedLinks) as Invite[]);
+        } catch {
+          // Ignore unreadable localStorage
+        }
+      }
     } catch (caught) {
       setExchange(null);
       setError(caught instanceof Error ? caught.message : "Could not open this exchange.");
@@ -98,21 +180,42 @@ export default function Home() {
     const participantToken = params.get("access") || "";
     const managerToken = params.get("organizer") || "";
     if (eventCode) {
-      if (managerToken) {
-        try {
-          const savedLinks = window.localStorage.getItem(`merrymaker-invites-${eventCode}`);
-          if (savedLinks) setInviteLinks(JSON.parse(savedLinks) as Invite[]);
-        } catch {
-          setError("Saved private invitations could not be read from this browser.");
-        }
-      }
       void loadExchange(eventCode, participantToken, managerToken);
     }
   }, [loadExchange]);
 
   const updateQuery = (eventCode: string, values: Record<string, string>) => {
-    const params = new URLSearchParams({ event: eventCode, ...values });
+    const cleaned = Object.fromEntries(Object.entries(values).filter(([, v]) => Boolean(v)));
+    const params = new URLSearchParams({ event: eventCode, ...cleaned });
     window.history.replaceState({}, "", `${window.location.pathname}?${params.toString()}`);
+  };
+
+  const resetToHome = () => {
+    setExchange(null);
+    setError("");
+    setNotice("");
+    setCodeInput("");
+    setAccessToken("");
+    setOrganizerToken("");
+    setEditingEvent(false);
+    window.history.replaceState({}, "", window.location.pathname);
+  };
+
+  const markCopied = (key: string) => {
+    setCopiedKey(key);
+    window.setTimeout(() => {
+      setCopiedKey((current) => (current === key ? null : current));
+    }, 1800);
+  };
+
+  const copyText = async (value: string, key: string, success = "Copied to clipboard!") => {
+    try {
+      await navigator.clipboard.writeText(value);
+      markCopied(key);
+      setNotice(success);
+    } catch {
+      setError("Clipboard access was blocked. Please copy the link manually.");
+    }
   };
 
   const addDraftName = () => {
@@ -129,29 +232,47 @@ export default function Home() {
 
   const createExchange = async (event: FormEvent) => {
     event.preventDefault();
-    if (draftNames.length < 2) {
-      setError("Add at least two participants to start an exchange.");
+    const pending = newName.trim();
+    const finalNames =
+      pending && !draftNames.some((n) => n.toLocaleLowerCase() === pending.toLocaleLowerCase())
+        ? [...draftNames, pending]
+        : draftNames;
+
+    if (finalNames.length < 2) {
+      setError("Add at least 2 participants to start an exchange.");
       return;
     }
+
     setBusy(true);
     setError("");
     try {
       const result = await requestJson("/api/events", undefined, {
         method: "POST",
-        body: JSON.stringify({ name: eventName, partyDate: partyDate || null, participants: draftNames }),
+        body: JSON.stringify({ name: eventName, partyDate: partyDate || null, participants: finalNames }),
       });
       setInviteLinks(result.participantLinks);
       window.localStorage.setItem(`merrymaker-invites-${result.code}`, JSON.stringify(result.participantLinks));
-      setOrganizerToken(result.organizerToken);
+      setDraftNames([]);
+      setNewName("");
       updateQuery(result.code, { organizer: result.organizerToken });
       await loadExchange(result.code, "", result.organizerToken);
-      setShowCreate(false);
-      setNotice("Your exchange is ready. Save the private participant links below to share them.");
+      setNotice("Exchange created! Draw names whenever you're ready, then share each person's private link.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not create the exchange.");
     } finally {
       setBusy(false);
     }
+  };
+
+  const openFromInput = async (event: FormEvent) => {
+    event.preventDefault();
+    const parsed = parseCodeOrUrl(codeInput);
+    if (!parsed) {
+      setError("Enter an event code or paste a private invite link.");
+      return;
+    }
+    updateQuery(parsed.code, { access: parsed.access, organizer: parsed.organizer });
+    await loadExchange(parsed.code, parsed.access, parsed.organizer);
   };
 
   const manage = async (action: string, body: Record<string, unknown>) => {
@@ -160,7 +281,8 @@ export default function Home() {
     setBusy(true);
     try {
       const result = await requestJson(`/api/events/${exchange.event.code}`, organizerToken, {
-        method: "PATCH", body: JSON.stringify({ action, ...body }),
+        method: "PATCH",
+        body: JSON.stringify({ action, ...body }),
       });
       if (result.participantLink) {
         setInviteLinks((current) => {
@@ -170,9 +292,11 @@ export default function Home() {
         });
       } else if (action === "edit" || action === "remove") {
         setInviteLinks((current) => {
-          const updated = action === "remove"
-            ? current.filter((invite) => invite.name !== body.name && invite.name !== exchange.participants.find((person) => person.id === body.id)?.name)
-            : current.map((invite) => invite.name === exchange.participants.find((person) => person.id === body.id)?.name ? { ...invite, name: String(body.name) } : invite);
+          const oldName = exchange.participants.find((person) => person.id === body.id)?.name;
+          const updated =
+            action === "remove"
+              ? current.filter((invite) => invite.name !== body.name && invite.name !== oldName)
+              : current.map((invite) => (invite.name === oldName ? { ...invite, name: String(body.name) } : invite));
           window.localStorage.setItem(`merrymaker-invites-${exchange.event.code}`, JSON.stringify(updated));
           return updated;
         });
@@ -190,11 +314,11 @@ export default function Home() {
     setDrawing(true);
     setError("");
     try {
-      await new Promise((resolve) => setTimeout(resolve, 1250));
+      await new Promise((resolve) => setTimeout(resolve, 1200));
       await requestJson(`/api/events/${exchange.event.code}/draw`, organizerToken, { method: "POST" });
       await loadExchange(exchange.event.code, accessToken, organizerToken);
       setShowDraw(false);
-      setNotice("The names are drawn. Each participant can open their own private link to see their match.");
+      setNotice("Names are drawn! Send each guest their private link so they can unwrap their match.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The draw could not be completed.");
     } finally {
@@ -203,13 +327,13 @@ export default function Home() {
   };
 
   const resetDraw = async () => {
-    if (!exchange || !window.confirm("Reset this draw? All assignments will be cleared and the draw can be run again.")) return;
+    if (!exchange || !window.confirm("Reset this draw? All current matches will be cleared.")) return;
     setBusy(true);
     setError("");
     try {
       await requestJson(`/api/events/${exchange.event.code}/reset`, organizerToken, { method: "POST" });
       await loadExchange(exchange.event.code, accessToken, organizerToken);
-      setNotice("The draw has been reset. No assignment has been changed until you draw again.");
+      setNotice("Draw reset. You can edit the list or draw again.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not reset the draw.");
     } finally {
@@ -217,16 +341,16 @@ export default function Home() {
     }
   };
 
-  const copyText = async (value: string, success = "Copied to clipboard.") => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setNotice(success);
-    } catch {
-      setError("Clipboard access was blocked. Select and copy the link instead.");
-    }
-  };
-
   const guestUrl = (token: string) => `${eventUrl(exchange!.event.code)}&access=${encodeURIComponent(token)}`;
+
+  const copyAllInvites = () => {
+    if (!exchange || inviteLinks.length === 0) return;
+    const text = [
+      `${exchange.event.name} — Private Secret Santa Links`,
+      ...inviteLinks.map((inv) => `${inv.name}: ${guestUrl(inv.token)}`),
+    ].join("\n");
+    void copyText(text, "all-invites", "All private invite links copied!");
+  };
 
   const saveWish = async (event: FormEvent) => {
     event.preventDefault();
@@ -243,13 +367,14 @@ export default function Home() {
         ...(editingWishId && !wishForm.imagePath ? {} : { imagePath: wishForm.imagePath }),
       };
       const data: { items: Wish[] } = await requestJson(
-        `/api/events/${exchange.event.code}/wishlist`, accessToken,
+        `/api/events/${exchange.event.code}/wishlist`,
+        accessToken,
         { method: editingWishId ? "PATCH" : "POST", body: JSON.stringify(body) },
       );
-      setExchange((current) => current ? { ...current, ownWishlist: data.items } : current);
+      setExchange((current) => (current ? { ...current, ownWishlist: data.items } : current));
       setWishForm(emptyWish);
       setEditingWishId(null);
-      setNotice("Wishlist saved.");
+      setNotice(editingWishId ? "Gift idea updated!" : "Added to your wishlist!");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not save your wishlist.");
     } finally {
@@ -264,7 +389,10 @@ export default function Home() {
     try {
       const form = new FormData();
       form.append("file", file);
-      const result = await requestJson(`/api/events/${exchange.event.code}/images`, accessToken, { method: "POST", body: form });
+      const result = await requestJson(`/api/events/${exchange.event.code}/images`, accessToken, {
+        method: "POST",
+        body: form,
+      });
       setWishForm((current) => ({ ...current, imagePath: result.path, imageUrl: result.imageUrl }));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not upload this picture.");
@@ -278,10 +406,15 @@ export default function Home() {
     setBusy(true);
     try {
       const data: { items: Wish[] } = await requestJson(
-        `/api/events/${exchange.event.code}/wishlist`, accessToken,
+        `/api/events/${exchange.event.code}/wishlist`,
+        accessToken,
         { method: "DELETE", body: JSON.stringify({ id: wishId }) },
       );
-      setExchange((current) => current ? { ...current, ownWishlist: data.items } : current);
+      setExchange((current) => (current ? { ...current, ownWishlist: data.items } : current));
+      if (editingWishId === wishId) {
+        setEditingWishId(null);
+        setWishForm(emptyWish);
+      }
       setNotice("Gift idea removed.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not remove this gift idea.");
@@ -293,15 +426,18 @@ export default function Home() {
   const editWish = (wish: Wish) => {
     setEditingWishId(wish.id);
     setWishForm({
-      title: wish.title, description: wish.description, productUrl: wish.productUrl || "",
-      price: wish.price?.toString() || "", imagePath: "", imageUrl: wish.imageUrl || "",
+      title: wish.title,
+      description: wish.description,
+      productUrl: wish.productUrl || "",
+      price: wish.price?.toString() || "",
+      imagePath: "",
+      imageUrl: wish.imageUrl || "",
     });
-    document.getElementById("wishlist-form")?.scrollIntoView({ behavior: "smooth", block: "center" });
   };
 
   const exportNames = () => {
     if (!exchange) return;
-    const csv = ["Participant", ...exchange.participants.map((person) => `"${person.name.replace(/"/g, '""')}"`)].join("\n");
+    const csv = ["Participant", ...exchange.participants.map((p) => `"${p.name.replace(/"/g, '""')}"`)].join("\n");
     const anchor = document.createElement("a");
     anchor.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
     anchor.download = `${exchange.event.code}-participants.csv`;
@@ -309,260 +445,1142 @@ export default function Home() {
     URL.revokeObjectURL(anchor.href);
   };
 
-  const openPublicEvent = async (event: FormEvent) => {
-    event.preventDefault();
-    const cleaned = code.trim().toUpperCase();
-    if (!cleaned) return;
-    updateQuery(cleaned, {});
-    await loadExchange(cleaned);
-  };
-
-  const daysLeft = useMemo(() => exchange?.event.partyDate ? daysUntil(exchange.event.partyDate) : null, [exchange?.event.partyDate]);
+  const daysLeft = useMemo(
+    () => (exchange?.event.partyDate ? daysUntil(exchange.event.partyDate) : null),
+    [exchange?.event.partyDate],
+  );
 
   return (
-    <main>
-      <header className="topbar">
-        <button className="brand" onClick={() => { setExchange(null); setError(""); setNotice(""); window.history.replaceState({}, "", window.location.pathname); }}>
-          <span className="brand-mark"><Gift size={19} strokeWidth={1.7} /></span>
-          <span>MERRYMAKER</span>
+    <div className="relative min-h-screen flex flex-col">
+      <Snowfall />
+
+      {/* Compact Top Navigation */}
+      <header className="no-print relative z-10 mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-4 sm:px-6">
+        <button
+          type="button"
+          onClick={resetToHome}
+          className="group inline-flex items-center gap-2.5 rounded-full py-1 pr-3 text-left transition hover:opacity-85"
+        >
+          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-holly text-white shadow-sm transition group-hover:scale-105 group-hover:rotate-6">
+            <Gift size={18} strokeWidth={2.1} />
+          </span>
+          <span className="font-display text-2xl tracking-wide text-pine-dark">Merrymaker</span>
         </button>
-        <a className="top-link" href="#how-it-works">A little more thoughtful <ArrowDown size={14} /></a>
+
+        <div className="flex items-center gap-2">
+          {exchange ? (
+            <button
+              type="button"
+              onClick={resetToHome}
+              className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-white/85 px-3.5 py-1.5 text-xs font-bold text-stone-600 shadow-sm backdrop-blur transition hover:border-pine/40 hover:text-pine"
+            >
+              <ArrowLeft size={14} /> Home
+            </button>
+          ) : (
+            <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-gold/30 bg-gold-soft/80 px-3 py-1 text-xs font-bold text-pine-dark">
+              <LockKeyhole size={12} className="text-pine" /> Private &amp; account-free
+            </span>
+          )}
+        </div>
       </header>
 
-      <AnimatePresence mode="wait">
-        {!exchange ? (
-          <motion.div key="home" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <section className="hero">
-              <div className="hero-copy">
-                <p className="eyebrow"><span className="eyebrow-line" /> A CHRISTMAS TRADITION, MADE PERSONAL</p>
-                <h1>Give a little<br /><em>more magic.</em></h1>
-                <p className="hero-description">Bring your favorite people together for a gift exchange full of good surprises, thoughtful wishlists, and just the right amount of mystery.</p>
-                <div className="hero-actions">
-                  <button className="button button-green" onClick={() => { setShowCreate(true); setError(""); }}>
-                    Plan your exchange <ChevronRight size={17} />
-                  </button>
-                  <a className="text-link" href="#how-it-works">See how it works <ArrowDown size={14} /></a>
+      {/* Main Content */}
+      <main className="relative z-10 mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-4 pb-6 pt-2 sm:px-6">
+        {/* Global Alert Banner */}
+        <AnimatePresence>
+          {(notice || error) && (
+            <motion.div
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              className={`no-print mb-4 flex items-center justify-between gap-3 rounded-2xl border px-4 py-2.5 text-sm font-semibold shadow-sm ${
+                error
+                  ? "border-holly/30 bg-holly-soft text-holly-dark"
+                  : "border-pine/25 bg-pine-soft text-pine-dark"
+              }`}
+            >
+              <span>{error || notice}</span>
+              <button
+                type="button"
+                aria-label="Dismiss message"
+                onClick={() => {
+                  setError("");
+                  setNotice("");
+                }}
+                className="rounded-lg p-1 opacity-70 transition hover:bg-black/5 hover:opacity-100"
+              >
+                <X size={15} />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence mode="wait">
+          {/* ================= LANDING VIEW (SINGLE SCREEN, NO SCROLL) ================= */}
+          {!exchange ? (
+            <motion.section
+              key="landing"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -12 }}
+              transition={{ duration: 0.25 }}
+              className="grid items-center gap-8 lg:grid-cols-12 lg:gap-10"
+            >
+              {/* Left Column: Festive Hero */}
+              <div className="text-center lg:col-span-6 lg:text-left">
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.95 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ delay: 0.05 }}
+                  className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-holly-soft px-3.5 py-1 text-xs font-extrabold uppercase tracking-wider text-holly"
+                >
+                  <Sparkles size={13} /> Christmas Gift Exchange
+                </motion.div>
+
+                <h1 className="font-display text-5xl leading-[1.06] text-pine-dark sm:text-6xl">
+                  Secret Santa, <span className="text-holly">made simple.</span>
+                </h1>
+
+                <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-stone-600 sm:text-base lg:mx-0">
+                  Add your group, draw names with one click, and share private wishlist links. No sign-ups, no clutter.
+                </p>
+
+                <div className="mt-5 flex items-center justify-center gap-6 lg:justify-start">
+                  <FestiveGift size="md" />
+                  <ol className="space-y-2 text-left text-xs font-bold text-stone-600 sm:text-sm">
+                    <li className="flex items-center gap-2.5">
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-pine text-xs text-white">1</span>
+                      Add your friends or family
+                    </li>
+                    <li className="flex items-center gap-2.5">
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-holly text-xs text-white">2</span>
+                      Draw secret matches fairly
+                    </li>
+                    <li className="flex items-center gap-2.5">
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-gold text-xs text-white">3</span>
+                      Send private wishlist links
+                    </li>
+                  </ol>
                 </div>
-                <div className="hero-footnote"><LockKeyhole size={14} /> No accounts. Private recipient links. Made for your people.</div>
               </div>
-              <div className="hero-art" aria-label="Illustration of a wrapped Christmas gift">
-                <div className="art-sprig sprig-one" aria-hidden="true" /><div className="art-sprig sprig-two" aria-hidden="true" />
-                <div className="art-note"><span>THE JOY OF GIVING</span><strong>starts here</strong></div>
-                <div className="gift-scene">
-                  <div className="gift-shadow" />
-                  <div className="gift-lid"><span /></div>
-                  <div className="gift-box"><span className="gift-ribbon" /><span className="gift-bow bow-left" /><span className="gift-bow bow-right" /></div>
-                  <div className="gift-tag">a little<br />something</div>
+
+              {/* Right Column: Single Unified Card */}
+              <div className="lg:col-span-6">
+                <div className="rounded-3xl border border-stone-200/90 bg-white/90 p-5 shadow-xl shadow-pine/5 backdrop-blur-md sm:p-6">
+                  {/* Tab Switcher */}
+                  <div className="mb-5 grid grid-cols-2 rounded-2xl bg-cream p-1">
+                    {[
+                      { id: "create", label: "Start New Exchange" },
+                      { id: "open", label: "Open with Code / Link" },
+                    ].map((tab) => {
+                      const active = homeTab === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => {
+                            setHomeTab(tab.id as "create" | "open");
+                            setError("");
+                          }}
+                          className={`relative rounded-xl py-2.5 text-xs font-extrabold transition sm:text-sm ${
+                            active ? "text-pine-dark" : "text-stone-500 hover:text-stone-700"
+                          }`}
+                        >
+                          {active && (
+                            <motion.span
+                              layoutId="home-tab-pill"
+                              transition={{ type: "spring", stiffness: 360, damping: 28 }}
+                              className="absolute inset-0 rounded-xl bg-white shadow-sm"
+                            />
+                          )}
+                          <span className="relative z-10">{tab.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <AnimatePresence mode="wait">
+                    {homeTab === "create" ? (
+                      <motion.form
+                        key="create-form"
+                        initial={{ opacity: 0, x: -8 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        exit={{ opacity: 0, x: 8 }}
+                        transition={{ duration: 0.18 }}
+                        onSubmit={createExchange}
+                        className="space-y-3.5"
+                      >
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <label className="block text-xs font-bold text-stone-600">
+                            Exchange Name
+                            <input
+                              required
+                              maxLength={100}
+                              value={eventName}
+                              onChange={(e) => setEventName(e.target.value)}
+                              placeholder="Family Secret Santa"
+                              className="mt-1 w-full rounded-xl border border-stone-200 bg-snow px-3 py-2 text-sm font-semibold text-stone-800 outline-none transition focus:border-pine focus:ring-2 focus:ring-pine/15"
+                            />
+                          </label>
+                          <label className="block text-xs font-bold text-stone-600">
+                            Party Date <span className="font-normal text-stone-400">(optional)</span>
+                            <input
+                              type="date"
+                              value={partyDate}
+                              onChange={(e) => setPartyDate(e.target.value)}
+                              className="mt-1 w-full rounded-xl border border-stone-200 bg-snow px-3 py-2 text-sm font-semibold text-stone-800 outline-none transition focus:border-pine focus:ring-2 focus:ring-pine/15"
+                            />
+                          </label>
+                        </div>
+
+                        <div>
+                          <div className="flex items-center justify-between text-xs font-bold text-stone-600">
+                            <span>Participants ({draftNames.length} added — min 2)</span>
+                          </div>
+                          <div className="mt-1.5 flex gap-2">
+                            <input
+                              value={newName}
+                              onChange={(e) => setNewName(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  addDraftName();
+                                }
+                              }}
+                              placeholder="Type a name & press Enter..."
+                              aria-label="Participant name"
+                              className="flex-1 rounded-xl border border-stone-200 bg-snow px-3 py-2 text-sm font-semibold text-stone-800 outline-none transition focus:border-pine focus:ring-2 focus:ring-pine/15"
+                            />
+                            <button
+                              type="button"
+                              onClick={addDraftName}
+                              className="inline-flex items-center gap-1 rounded-xl bg-pine-soft px-3.5 py-2 text-xs font-extrabold text-pine transition hover:bg-pine hover:text-white"
+                            >
+                              <Plus size={15} /> Add
+                            </button>
+                          </div>
+
+                          {/* Compact pill box so long lists never stretch page */}
+                          <div className="nice-scroll mt-2.5 flex max-h-24 min-h-[44px] flex-wrap items-start gap-1.5 overflow-y-auto rounded-xl border border-dashed border-stone-200 bg-snow/70 p-2">
+                            {draftNames.length === 0 ? (
+                              <span className="m-auto text-xs text-stone-400">
+                                Names will appear here as chips
+                              </span>
+                            ) : (
+                              <AnimatePresence>
+                                {draftNames.map((name, index) => (
+                                  <motion.span
+                                    key={`${name}-${index}`}
+                                    initial={{ opacity: 0, scale: 0.85 }}
+                                    animate={{ opacity: 1, scale: 1 }}
+                                    exit={{ opacity: 0, scale: 0.8 }}
+                                    className="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-1 text-xs font-bold text-pine-dark shadow-sm ring-1 ring-stone-200"
+                                  >
+                                    {name}
+                                    <button
+                                      type="button"
+                                      aria-label={`Remove ${name}`}
+                                      onClick={() => setDraftNames(draftNames.filter((_, i) => i !== index))}
+                                      className="rounded-full p-0.5 text-stone-400 hover:bg-holly-soft hover:text-holly"
+                                    >
+                                      <X size={12} />
+                                    </button>
+                                  </motion.span>
+                                ))}
+                              </AnimatePresence>
+                            )}
+                          </div>
+                        </div>
+
+                        <button
+                          type="submit"
+                          disabled={busy}
+                          className="shimmer-sweep flex w-full items-center justify-center gap-2 rounded-2xl bg-pine py-3 text-sm font-extrabold text-white shadow-md shadow-pine/20 transition hover:bg-pine-dark active:scale-[0.99] disabled:opacity-60"
+                        >
+                          {busy ? <LoaderCircle size={17} className="animate-spin" /> : <Sparkles size={17} />}
+                          Create Exchange
+                        </button>
+                      </motion.form>
+                    ) : (
+                      <motion.form
+                        key="open-form"
+                        initial={{ opacity: 0, x: 8 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        exit={{ opacity: 0, x: -8 }}
+                        transition={{ duration: 0.18 }}
+                        onSubmit={openFromInput}
+                        className="space-y-4 py-2"
+                      >
+                        <div className="rounded-2xl bg-cream/70 p-3.5 text-xs leading-relaxed text-stone-600">
+                          Paste your <strong>8-character event code</strong> (like <code className="rounded bg-white px-1.5 py-0.5 font-bold text-pine">C7A91F2D</code>) or your <strong>full private invite link</strong> from the host.
+                        </div>
+
+                        <label className="block text-xs font-bold text-stone-600">
+                          Event Code or Private Link
+                          <input
+                            required
+                            value={codeInput}
+                            onChange={(e) => setCodeInput(e.target.value)}
+                            placeholder="e.g. C7A91F2D or https://...?event=..."
+                            className="mt-1.5 w-full rounded-xl border border-stone-200 bg-snow px-3.5 py-2.5 text-sm font-semibold text-stone-800 outline-none transition focus:border-pine focus:ring-2 focus:ring-pine/15"
+                          />
+                        </label>
+
+                        <button
+                          type="submit"
+                          disabled={busy}
+                          className="shimmer-sweep flex w-full items-center justify-center gap-2 rounded-2xl bg-holly py-3 text-sm font-extrabold text-white shadow-md shadow-holly/20 transition hover:bg-holly-dark active:scale-[0.99] disabled:opacity-60"
+                        >
+                          {busy ? <LoaderCircle size={17} className="animate-spin" /> : <KeyRound size={17} />}
+                          Open Exchange
+                        </button>
+                      </motion.form>
+                    )}
+                  </AnimatePresence>
                 </div>
-                <span className="art-caption">a better kind of secret</span>
               </div>
-            </section>
-
-            <section className="intro-strip" id="how-it-works">
-              <div><span className="section-index">01</span><div><h2>Gather your people</h2><p>Make an exchange, add your names, and set the party date.</p></div></div>
-              <div><span className="section-index">02</span><div><h2>Let the magic happen</h2><p>One fair draw gives everyone a secret recipient.</p></div></div>
-              <div><span className="section-index">03</span><div><h2>Make it personal</h2><p>Share wishlists privately, so every gift feels just right.</p></div></div>
-            </section>
-
-            <section className="find-event">
-              <div><p className="eyebrow">ALREADY INVITED?</p><h2>Your exchange is waiting.</h2><p>Open your personal invitation link, or enter the event code to see the gathering details.</p></div>
-              <form className="find-form" onSubmit={openPublicEvent}>
-                <label htmlFor="event-code">Event code</label>
-                <div className="input-with-button"><input id="event-code" placeholder="e.g. C7A91F2D" value={code} onChange={(e) => setCode(e.target.value)} />
-                  <button className="button button-red" type="submit" disabled={busy}>Open exchange <ChevronRight size={16} /></button></div>
-              </form>
-            </section>
-          </motion.div>
-        ) : (
-          <motion.div key="event" className="event-page" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-            <button className="back-link" onClick={() => { setExchange(null); setError(""); setNotice(""); window.history.replaceState({}, "", window.location.pathname); }}>
-              <ArrowLeft size={15} /> All exchanges
-            </button>
-            <section className="event-heading">
-              <div>
-                <p className="eyebrow"><span className="eyebrow-line" /> CHRISTMAS GIFT EXCHANGE <span className="event-code">#{exchange.event.code}</span></p>
-                <h1>{exchange.event.name}</h1>
-                {exchange.event.partyDate && <p className="event-date">{displayDate(exchange.event.partyDate)}{daysLeft !== null && <span className="date-count"> · {daysLeft === 0 ? "The day is here" : `${daysLeft} days to go`}</span>}</p>}
-              </div>
-              <div className={`status-mark ${exchange.event.status === "drawn" ? "is-drawn" : ""}`}>
-                <span className="status-icon">{exchange.event.status === "drawn" ? <Check size={17} /> : <Sparkles size={16} />}</span>
-                <span>{exchange.event.status === "drawn" ? "Names are drawn" : "Getting ready"}</span>
-              </div>
-            </section>
-
-            <AnimatePresence>
-              {(notice || error) && <motion.div className={`notice ${error ? "notice-error" : ""}`} initial={{ opacity: 0, y: -7 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-                <span>{error || notice}</span><button aria-label="Dismiss message" onClick={() => { setError(""); setNotice(""); }}><X size={15} /></button>
-              </motion.div>}
-            </AnimatePresence>
-
-            {exchange.role === "organizer" ? (
-              <section className="organizer-layout">
-                <div className="organizer-main">
-                  <div className="section-title-row"><div><p className="eyebrow">YOUR LITTLE GATHERING</p><h2>The guest list</h2></div>
-                    <span className="guest-count">{exchange.participants.length} people</span></div>
-                  <div className="participant-list">
-                    {exchange.participants.map((person, index) => <div className="participant-row" key={person.id}>
-                      <span className="participant-number">{String(index + 1).padStart(2, "0")}</span>
-                      {editingPerson?.id === person.id ? <form className="inline-edit" onSubmit={(e) => { e.preventDefault(); void manage("edit", { id: person.id, name: editName }); setEditingPerson(null); }}>
-                        <input autoFocus value={editName} onChange={(e) => setEditName(e.target.value)} aria-label="Edit participant name" />
-                        <button className="icon-button" aria-label="Save name"><Check size={17} /></button>
-                        <button className="icon-button" type="button" aria-label="Cancel edit" onClick={() => setEditingPerson(null)}><X size={17} /></button>
-                      </form> : <><span className="participant-name">{person.name}</span>
-                        {exchange.event.status === "setup" && <div className="row-actions">
-                          <button className="icon-button" title="Edit name" onClick={() => { setEditingPerson(person); setEditName(person.name); }}><Pencil size={15} /></button>
-                          <button className="icon-button danger-icon" title="Remove participant" onClick={() => { if (window.confirm(`Remove ${person.name} from the exchange?`)) void manage("remove", { id: person.id }); }}><Trash2 size={15} /></button>
-                        </div>}
-                      </>}
-                    </div>)}
-                  </div>
-                  {exchange.event.status === "setup" && <form className="add-person" onSubmit={(e) => { e.preventDefault(); void manage("add", { name: newName }); setNewName(""); }}>
-                    <Plus size={17} /><input placeholder="Add someone to the list" value={newName} onChange={(e) => setNewName(e.target.value)} aria-label="New participant name" />
-                    <button className="text-link" type="submit">Add person <ChevronRight size={15} /></button>
-                  </form>}
-                  <div className="export-row"><button className="text-link" onClick={exportNames}><ArrowDown size={14} /> Download guest list</button><button className="text-link" onClick={() => window.print()}><Printer size={15} /> Print</button></div>
-                </div>
-
-                <aside className="organizer-aside">
-                  {exchange.event.status === "setup" ? <div className="draw-panel">
-                    <div className="draw-art"><div className="mini-gift"><span /></div><div className="draw-spark" aria-hidden="true" /></div>
-                    <p className="eyebrow">THE BIG REVEAL</p><h3>Ready to draw names?</h3>
-                    <p>Everyone gets one person to surprise. The draw is fair, private, and nobody gets themselves.</p>
-                    <button className="button button-red full-button" onClick={() => setShowDraw(true)} disabled={exchange.participants.length < 2}>
-                      Draw the names <Sparkles size={16} />
-                    </button>
-                    <span className="small-note"><LockKeyhole size={13} /> Matches stay hidden from the organizer.</span>
-                  </div> : <div className="draw-panel drawn-panel">
-                    <div className="draw-art draw-art-done"><Check size={28} /></div>
-                    <p className="eyebrow">THE SECRET IS SET</p><h3>Everyone has a match.</h3>
-                    <p>Share each person&apos;s private invitation link so they can find their recipient and wishlist.</p>
-                    <button className="button button-green full-button" onClick={() => void copyText(eventUrl(exchange.event.code), "Event link copied.")}><Link2 size={16} /> Copy event link</button>
-                    <button className="text-link reset-link" onClick={() => void resetDraw()}><RefreshCw size={14} /> Reset the draw</button>
-                  </div>}
-                  <div className="share-card"><p className="eyebrow">KEEP THIS SAFE</p><p>Your organizer link controls this event. Don&apos;t share it with participants.</p>
-                    <button className="text-link" onClick={() => void copyText(`${eventUrl(exchange.event.code)}&organizer=${encodeURIComponent(organizerToken)}`, "Private organizer link copied.")}><Copy size={14} /> Copy organizer link</button>
-                  </div>
-                </aside>
-
-                {inviteLinks.length > 0 && <div className="invite-panel">
-                  <div><p className="eyebrow">PRIVATE INVITATIONS</p><h2>Pass the secret, one at a time.</h2><p>Each private link reveals only that guest&apos;s recipient and wishlist. Send it directly to them.</p></div>
-                  <div className="invite-list">{inviteLinks.map((invite, index) => <div className="invite-item" key={`${invite.token}-${index}`}>
-                    <span>{invite.name}</span><button className="text-link" onClick={() => void copyText(guestUrl(invite.token), `Private link for ${invite.name} copied.`)}><Copy size={14} /> Copy private link</button>
-                  </div>)}</div>
-                </div>}
-              </section>
-            ) : exchange.role === "participant" ? (
-              <section className="participant-dashboard">
-                <div className="recipient-panel">
-                  <p className="eyebrow"><span className="eyebrow-line" /> YOUR SECRET RECIPIENT</p>
-                  {exchange.event.status === "drawn" && exchange.assignedRecipient ? <>
-                    <h2>You&apos;re giving a gift to...</h2>
-                    <motion.p className="recipient-name" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>{exchange.assignedRecipient.name}</motion.p>
-                    <p className="recipient-caption">A little something thoughtful is on its way.</p>
-                  </> : <><h2>The names haven&apos;t been drawn yet.</h2><p>Your organizer will let you know when the secret is ready. Keep this link close.</p></>}
-                </div>
-                {exchange.event.status === "drawn" && exchange.assignedRecipient && <>
-                  <div className="wishlist-heading">
-                    <div><p className="eyebrow">A FEW IDEAS FROM {exchange.assignedRecipient.name.toLocaleUpperCase()}</p><h2>Their wishlist</h2></div>
-                    <button className="text-link" onClick={() => window.print()}><Printer size={15} /> Print wishlist</button>
-                  </div>
-                  <WishlistItems wishes={exchange.recipientWishlist || []} emptyText="No gift ideas just yet. Check back later for inspiration." />
-                </>}
-                <div className="own-wishlist-section">
-                  <div className="wishlist-heading">
-                    <div><p className="eyebrow">MAKE THEIR GIFT A LITTLE EASIER</p><h2>Your wishlist</h2><p>Only your assigned Secret Santa can see these ideas.</p></div>
-                  </div>
-                  <div className="own-wishlist-grid">
-                    <form id="wishlist-form" className="wish-form" onSubmit={saveWish}>
-                      <h3>{editingWishId ? "Edit this gift idea" : "Add a gift idea"}</h3>
-                      <label>What would you love? <input required maxLength={120} value={wishForm.title} onChange={(e) => setWishForm({ ...wishForm, title: e.target.value })} placeholder="A book, a cozy scarf..." /></label>
-                      <label>A few details <textarea maxLength={1000} rows={3} value={wishForm.description} onChange={(e) => setWishForm({ ...wishForm, description: e.target.value })} placeholder="Color, size, a little extra detail..." /></label>
-                      <div className="form-two-col">
-                        <label>Product link <input type="url" value={wishForm.productUrl} onChange={(e) => setWishForm({ ...wishForm, productUrl: e.target.value })} placeholder="https://" /></label>
-                        <label>Estimated price <input type="number" min="0" max="1000000" step="0.01" value={wishForm.price} onChange={(e) => setWishForm({ ...wishForm, price: e.target.value })} placeholder="$ optional" /></label>
-                      </div>
-                      <label className="upload-field"><span><Upload size={15} /> {wishForm.imageUrl ? "Replace picture" : "Add a picture"} <small>JPG, PNG or WebP · up to 5 MB</small></span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => void uploadPicture(e.target.files?.[0])} /></label>
-                      {wishForm.imageUrl && <Image className="upload-preview" src={wishForm.imageUrl} alt="Preview of your gift idea" width={180} height={150} sizes="90px" />}
-                      <div className="wish-form-actions"><button className="button button-green" disabled={busy}>{busy ? <LoaderCircle className="spin" size={16} /> : <Plus size={16} />}{editingWishId ? "Save changes" : "Add to wishlist"}</button>
-                        {editingWishId && <button className="text-link" type="button" onClick={() => { setWishForm(emptyWish); setEditingWishId(null); }}>Cancel</button>}</div>
+            </motion.section>
+          ) : (
+            /* ================= ACTIVE EVENT VIEW ================= */
+            <motion.section
+              key="event-view"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.22 }}
+              className="space-y-4"
+            >
+              {/* Compact Event Header */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-stone-200/90 bg-white/90 px-5 py-4 shadow-sm backdrop-blur">
+                <div className="min-w-0 flex-1">
+                  {editingEvent ? (
+                    <form
+                      className="flex flex-wrap items-center gap-2"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void manage("event", { name: editEventName, partyDate: editEventDate || null });
+                        setEditingEvent(false);
+                      }}
+                    >
+                      <input
+                        autoFocus
+                        required
+                        maxLength={100}
+                        value={editEventName}
+                        onChange={(e) => setEditEventName(e.target.value)}
+                        className="rounded-xl border border-pine px-3 py-1 text-base font-bold text-pine-dark outline-none"
+                      />
+                      <input
+                        type="date"
+                        value={editEventDate}
+                        onChange={(e) => setEditEventDate(e.target.value)}
+                        className="rounded-xl border border-stone-200 px-2.5 py-1 text-xs font-semibold text-stone-700 outline-none"
+                      />
+                      <button
+                        type="submit"
+                        className="rounded-xl bg-pine px-3 py-1.5 text-xs font-bold text-white hover:bg-pine-dark"
+                      >
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingEvent(false)}
+                        className="rounded-xl px-2.5 py-1.5 text-xs font-bold text-stone-500 hover:bg-stone-100"
+                      >
+                        Cancel
+                      </button>
                     </form>
-                    <div className="own-wishes"><h3>Your gift ideas <span>{exchange.ownWishlist?.length || 0}</span></h3>
-                      <WishlistItems wishes={exchange.ownWishlist || []} emptyText="Your wishlist is a little blank. Add an idea to help your Secret Santa." own onEdit={editWish} onDelete={removeWish} />
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <h1 className="font-display text-3xl text-pine-dark sm:text-4xl">
+                        {exchange.event.name}
+                      </h1>
+                      {exchange.role === "organizer" && exchange.event.status === "setup" && (
+                        <button
+                          type="button"
+                          title="Edit event name & date"
+                          onClick={() => {
+                            setEditEventName(exchange.event.name);
+                            setEditEventDate(exchange.event.partyDate || "");
+                            setEditingEvent(true);
+                          }}
+                          className="no-print rounded-lg p-1.5 text-stone-400 transition hover:bg-pine-soft hover:text-pine"
+                        >
+                          <Pencil size={15} />
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs font-bold text-stone-500">
+                    <button
+                      type="button"
+                      onClick={() => void copyText(exchange.event.code, "code", "Event code copied!")}
+                      className="inline-flex items-center gap-1 rounded-full bg-cream px-2.5 py-0.5 text-stone-700 transition hover:bg-gold-soft"
+                      title="Copy event code"
+                    >
+                      #{exchange.event.code}
+                      {copiedKey === "code" ? <Check size={12} className="text-pine" /> : <Copy size={11} />}
+                    </button>
+
+                    {exchange.event.partyDate && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2.5 py-0.5">
+                        <Calendar size={12} className="text-holly" />
+                        {displayDate(exchange.event.partyDate)}
+                        {daysLeft !== null && (
+                          <span className="text-holly">
+                            · {daysLeft === 0 ? "Today!" : `${daysLeft}d left`}
+                          </span>
+                        )}
+                      </span>
+                    )}
+
+                    <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2.5 py-0.5">
+                      <Users size={12} className="text-pine" />
+                      {exchange.participants.length} guests
+                    </span>
+                  </div>
+                </div>
+
+                <div
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-extrabold ${
+                    exchange.event.status === "drawn"
+                      ? "bg-pine-soft text-pine-dark"
+                      : "bg-gold-soft text-amber-900"
+                  }`}
+                >
+                  {exchange.event.status === "drawn" ? <Check size={14} /> : <Sparkles size={14} />}
+                  {exchange.event.status === "drawn" ? "Names Drawn" : "Getting Ready"}
+                </div>
+              </div>
+
+              {/* ================= ORGANIZER DASHBOARD ================= */}
+              {exchange.role === "organizer" && (
+                <div className="grid gap-4 lg:grid-cols-12">
+                  {/* Left Panel: Guest List & Draw */}
+                  <div className="flex flex-col rounded-3xl border border-stone-200/90 bg-white/90 p-5 shadow-sm backdrop-blur lg:col-span-5">
+                    <div className="mb-3 flex items-center justify-between">
+                      <div>
+                        <h2 className="font-display text-2xl text-pine-dark">Guest List</h2>
+                        <p className="text-xs text-stone-500">
+                          {exchange.event.status === "setup"
+                            ? "Add everyone first, then draw secret matches."
+                            : "Matches are locked so every secret stays safe."}
+                        </p>
+                      </div>
+                      <div className="no-print flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={exportNames}
+                          title="Download guest list CSV"
+                          className="rounded-xl p-2 text-stone-400 transition hover:bg-stone-100 hover:text-stone-700"
+                        >
+                          <Download size={16} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => window.print()}
+                          title="Print guest list"
+                          className="rounded-xl p-2 text-stone-400 transition hover:bg-stone-100 hover:text-stone-700"
+                        >
+                          <Printer size={16} />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Inline Add Person right at top */}
+                    {exchange.event.status === "setup" && (
+                      <form
+                        className="no-print mb-3 flex gap-2"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (!newName.trim()) return;
+                          void manage("add", { name: newName });
+                          setNewName("");
+                        }}
+                      >
+                        <input
+                          value={newName}
+                          onChange={(e) => setNewName(e.target.value)}
+                          placeholder="Add someone to the list..."
+                          aria-label="New participant name"
+                          className="flex-1 rounded-xl border border-stone-200 bg-snow px-3 py-2 text-sm font-semibold outline-none transition focus:border-pine"
+                        />
+                        <button
+                          type="submit"
+                          disabled={busy || !newName.trim()}
+                          className="inline-flex items-center gap-1 rounded-xl bg-pine-soft px-3 py-2 text-xs font-extrabold text-pine transition hover:bg-pine hover:text-white disabled:opacity-50"
+                        >
+                          <Plus size={15} /> Add
+                        </button>
+                      </form>
+                    )}
+
+                    {/* Scrollable Compact List */}
+                    <div className="nice-scroll max-h-[260px] flex-1 divide-y divide-stone-100 overflow-y-auto pr-1">
+                      {exchange.participants.map((person, index) => (
+                        <div key={person.id} className="flex min-h-[44px] items-center gap-2.5 py-1.5">
+                          <span className="w-6 text-xs font-extrabold text-stone-400">
+                            {String(index + 1).padStart(2, "0")}
+                          </span>
+
+                          {editingPerson?.id === person.id ? (
+                            <form
+                              className="flex flex-1 items-center gap-1.5"
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                void manage("edit", { id: person.id, name: editName });
+                                setEditingPerson(null);
+                              }}
+                            >
+                              <input
+                                autoFocus
+                                value={editName}
+                                onChange={(e) => setEditName(e.target.value)}
+                                className="flex-1 rounded-lg border border-pine px-2.5 py-1 text-sm font-semibold outline-none"
+                              />
+                              <button type="submit" aria-label="Save" className="rounded-lg p-1.5 text-pine hover:bg-pine-soft">
+                                <Check size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label="Cancel"
+                                onClick={() => setEditingPerson(null)}
+                                className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-100"
+                              >
+                                <X size={15} />
+                              </button>
+                            </form>
+                          ) : (
+                            <>
+                              <span className="flex-1 truncate text-sm font-bold text-stone-800">
+                                {person.name}
+                              </span>
+                              {exchange.event.status === "setup" && (
+                                <div className="no-print flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    title="Edit name"
+                                    onClick={() => {
+                                      setEditingPerson(person);
+                                      setEditName(person.name);
+                                    }}
+                                    className="rounded-lg p-1.5 text-stone-400 transition hover:bg-pine-soft hover:text-pine"
+                                  >
+                                    <Pencil size={14} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="Remove guest"
+                                    onClick={() => {
+                                      if (window.confirm(`Remove ${person.name} from the exchange?`)) {
+                                        void manage("remove", { id: person.id });
+                                      }
+                                    }}
+                                    className="rounded-lg p-1.5 text-stone-400 transition hover:bg-holly-soft hover:text-holly"
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Primary Draw Action */}
+                    <div className="no-print mt-4 border-t border-stone-100 pt-4">
+                      {exchange.event.status === "setup" ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={exchange.participants.length < 2}
+                            onClick={() => setShowDraw(true)}
+                            className="shimmer-sweep flex w-full items-center justify-center gap-2 rounded-2xl bg-holly py-3 text-sm font-extrabold text-white shadow-md shadow-holly/20 transition hover:bg-holly-dark disabled:opacity-50"
+                          >
+                            <Sparkles size={17} /> Draw Names
+                          </button>
+                          <p className="mt-2 flex items-center justify-center gap-1.5 text-[11px] font-semibold text-stone-400">
+                            <LockKeyhole size={12} className="text-pine" /> Matches remain secret even from the host
+                          </p>
+                        </>
+                      ) : (
+                        <div className="flex items-center justify-between gap-2 rounded-2xl bg-pine-soft p-3">
+                          <div className="text-xs font-bold text-pine-dark">
+                            Everyone has a secret match!
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void resetDraw()}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-extrabold text-stone-600 shadow-sm transition hover:text-holly"
+                          >
+                            <RefreshCw size={13} /> Reset Draw
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Right Panel: Private Invite Links (Immediately visible, no scrolling!) */}
+                  <div className="no-print flex flex-col rounded-3xl border border-stone-200/90 bg-white/90 p-5 shadow-sm backdrop-blur lg:col-span-7">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h2 className="font-display text-2xl text-pine-dark">Private Invite Links</h2>
+                        <p className="text-xs text-stone-500">
+                          Send each person only their own link—it reveals their match &amp; wishlist.
+                        </p>
+                      </div>
+                      {inviteLinks.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={copyAllInvites}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-pine px-3.5 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-pine-dark"
+                        >
+                          {copiedKey === "all-invites" ? <Check size={14} /> : <Copy size={14} />}
+                          {copiedKey === "all-invites" ? "Copied All!" : "Copy All Links"}
+                        </button>
+                      )}
+                    </div>
+
+                    {inviteLinks.length > 0 ? (
+                      <div className="nice-scroll max-h-[290px] flex-1 divide-y divide-stone-100 overflow-y-auto pr-1">
+                        {inviteLinks.map((invite, index) => {
+                          const key = `invite-${index}`;
+                          const isCopied = copiedKey === key;
+                          return (
+                            <div
+                              key={`${invite.token}-${index}`}
+                              className="flex items-center justify-between gap-3 py-2"
+                            >
+                              <span className="truncate text-sm font-bold text-stone-800">
+                                {invite.name}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void copyText(
+                                    guestUrl(invite.token),
+                                    key,
+                                    `Private link for ${invite.name} copied!`,
+                                  )
+                                }
+                                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
+                                  isCopied
+                                    ? "bg-pine text-white"
+                                    : "bg-cream text-pine-dark hover:bg-pine-soft"
+                                }`}
+                              >
+                                {isCopied ? <Check size={13} /> : <Link2 size={13} />}
+                                {isCopied ? "Copied!" : "Copy Link"}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-stone-200 bg-snow p-6 text-center">
+                        <LockKeyhole size={24} className="mb-2 text-gold" />
+                        <p className="max-w-sm text-xs leading-relaxed text-stone-500">
+                          Private guest invite links are saved only in the browser that created this exchange. You can still share the public event link below.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => void copyText(eventUrl(exchange.event.code), "public-link", "Event link copied!")}
+                          className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-pine-soft px-3.5 py-2 text-xs font-extrabold text-pine"
+                        >
+                          <Link2 size={14} /> Copy Public Event Link
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Compact Host Link Strip */}
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-gold/30 bg-gold-soft/60 px-4 py-2.5">
+                      <div className="text-xs font-bold text-stone-700">
+                        <span className="text-amber-900">Your Host Link:</span> Keep private—bookmark it to manage this event.
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void copyText(
+                            `${eventUrl(exchange.event.code)}&organizer=${encodeURIComponent(organizerToken)}`,
+                            "host-link",
+                            "Private host link copied! Keep it safe.",
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-extrabold text-pine-dark shadow-sm transition hover:bg-pine hover:text-white"
+                      >
+                        {copiedKey === "host-link" ? <Check size={13} /> : <Copy size={13} />}
+                        {copiedKey === "host-link" ? "Copied!" : "Copy Host Link"}
+                      </button>
                     </div>
                   </div>
                 </div>
-              </section>
-            ) : (
-              <section className="visitor-panel">
-                <div className="visitor-lock"><LockKeyhole size={23} /></div>
-                <p className="eyebrow">A PRIVATE LITTLE SECRET</p>
-                <h2>{exchange.event.status === "drawn" ? "Your match is waiting." : "The guest list is taking shape."}</h2>
-                <p>{exchange.event.status === "drawn"
-                  ? "Open the personal invitation sent directly to you. Only your link can reveal your recipient and their wishlist."
-                  : "The host is getting things ready. When the names are drawn, your personal invitation will reveal your recipient."}</p>
-                <div className="visitor-roster"><Users size={16} /> {exchange.participants.length} people are joining this exchange</div>
-              </section>
-            )}
+              )}
+
+              {/* ================= PARTICIPANT DASHBOARD ================= */}
+              {exchange.role === "participant" && (
+                <div className="space-y-4">
+                  {/* Welcome + Tab Switcher */}
+                  <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-200/80 bg-white/85 px-4 py-2.5 shadow-sm backdrop-blur">
+                    <p className="text-sm font-bold text-stone-700">
+                      Welcome, <span className="font-display text-xl text-holly">{exchange.participant?.name}</span>!
+                    </p>
+
+                    <div className="grid grid-cols-2 rounded-xl bg-cream p-1">
+                      {[
+                        { id: "match", label: "My Secret Match" },
+                        { id: "wishlist", label: `My Wishlist (${exchange.ownWishlist?.length || 0})` },
+                      ].map((tab) => {
+                        const active = participantTab === tab.id;
+                        return (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setParticipantTab(tab.id as "match" | "wishlist")}
+                            className={`relative rounded-lg px-4 py-1.5 text-xs font-extrabold transition ${
+                              active ? "text-pine-dark" : "text-stone-500 hover:text-stone-700"
+                            }`}
+                          >
+                            {active && (
+                              <motion.span
+                                layoutId="participant-tab-pill"
+                                transition={{ type: "spring", stiffness: 360, damping: 28 }}
+                                className="absolute inset-0 rounded-lg bg-white shadow-sm"
+                              />
+                            )}
+                            <span className="relative z-10 flex items-center gap-1.5">
+                              {tab.label}
+                              {tab.id === "match" && exchange.event.status === "drawn" && (
+                                <span className="h-2 w-2 rounded-full bg-holly" />
+                              )}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <AnimatePresence mode="wait">
+                    {participantTab === "match" ? (
+                      <motion.div
+                        key="tab-match"
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -8 }}
+                        transition={{ duration: 0.2 }}
+                      >
+                        {exchange.event.status === "drawn" && exchange.assignedRecipient ? (
+                          <div className="grid gap-4 lg:grid-cols-12">
+                            {/* Left: Interactive Unwrap Card */}
+                            <div className="flex flex-col items-center justify-center rounded-3xl border border-stone-200/90 bg-gradient-to-b from-white to-cream/70 p-6 text-center shadow-sm lg:col-span-4">
+                              <FestiveGift size="md" opened={matchRevealed} />
+
+                              <span className="mt-2 text-xs font-extrabold uppercase tracking-wider text-pine">
+                                Your Secret Match
+                              </span>
+
+                              <AnimatePresence mode="wait">
+                                {matchRevealed ? (
+                                  <motion.div
+                                    key="revealed"
+                                    initial={{ opacity: 0, scale: 0.85, y: 8 }}
+                                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                                    exit={{ opacity: 0, scale: 0.9 }}
+                                    transition={{ type: "spring", stiffness: 260, damping: 18 }}
+                                    className="mt-2"
+                                  >
+                                    <p className="text-xs font-semibold text-stone-500">You&apos;re gifting to</p>
+                                    <h2 className="mt-1 font-display text-4xl text-holly sm:text-5xl">
+                                      {exchange.assignedRecipient.name}
+                                    </h2>
+                                    <div className="no-print mt-4 flex items-center justify-center gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => setMatchRevealed(false)}
+                                        className="inline-flex items-center gap-1.5 rounded-xl bg-stone-100 px-3 py-1.5 text-xs font-bold text-stone-600 transition hover:bg-stone-200"
+                                      >
+                                        <EyeOff size={13} /> Hide name
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => window.print()}
+                                        className="inline-flex items-center gap-1.5 rounded-xl bg-pine-soft px-3 py-1.5 text-xs font-bold text-pine transition hover:bg-pine hover:text-white"
+                                      >
+                                        <Printer size={13} /> Print
+                                      </button>
+                                    </div>
+                                  </motion.div>
+                                ) : (
+                                  <motion.div
+                                    key="hidden"
+                                    initial={{ opacity: 0 }}
+                                    animate={{ opacity: 1 }}
+                                    exit={{ opacity: 0 }}
+                                    className="mt-3"
+                                  >
+                                    <p className="mb-3 text-xs text-stone-500">
+                                      Make sure nobody is peeking at your screen!
+                                    </p>
+                                    <button
+                                      type="button"
+                                      onClick={() => setMatchRevealed(true)}
+                                      className="shimmer-sweep inline-flex items-center gap-2 rounded-2xl bg-holly px-5 py-2.5 text-sm font-extrabold text-white shadow-md shadow-holly/20 transition hover:bg-holly-dark"
+                                    >
+                                      <Eye size={16} /> Tap to Unwrap Match
+                                    </button>
+                                  </motion.div>
+                                )}
+                              </AnimatePresence>
+                            </div>
+
+                            {/* Right: Recipient's Wishlist */}
+                            <div className="rounded-3xl border border-stone-200/90 bg-white/90 p-5 shadow-sm backdrop-blur lg:col-span-8">
+                              <div className="mb-3 flex items-center justify-between">
+                                <div>
+                                  <h2 className="font-display text-2xl text-pine-dark">
+                                    {matchRevealed
+                                      ? `${exchange.assignedRecipient.name}'s Wishlist`
+                                      : "Their Wishlist"}
+                                  </h2>
+                                  <p className="text-xs text-stone-500">
+                                    Gift ideas they added to help you pick something thoughtful.
+                                  </p>
+                                </div>
+                                <span className="rounded-full bg-cream px-3 py-1 text-xs font-bold text-stone-600">
+                                  {exchange.recipientWishlist?.length || 0} items
+                                </span>
+                              </div>
+
+                              {exchange.recipientWishlist && exchange.recipientWishlist.length > 0 ? (
+                                <div className="nice-scroll grid max-h-[360px] gap-3 overflow-y-auto pr-1 sm:grid-cols-2">
+                                  {exchange.recipientWishlist.map((wish, index) => (
+                                    <WishlistCard key={wish.id} wish={wish} index={index} />
+                                  ))}
+                                </div>
+                              ) : (
+                                <div className="flex min-h-[200px] flex-col items-center justify-center rounded-2xl border border-dashed border-stone-200 bg-snow p-6 text-center">
+                                  <Gift size={28} className="mb-2 text-gold" />
+                                  <p className="text-sm font-bold text-stone-700">No gift ideas added yet</p>
+                                  <p className="mt-1 text-xs text-stone-500">
+                                    Check back later—your match can update their wishlist anytime!
+                                  </p>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          /* Waiting for draw */
+                          <div className="flex flex-col items-center justify-center rounded-3xl border border-stone-200/90 bg-white/90 p-8 text-center shadow-sm">
+                            <FestiveGift size="md" />
+                            <h2 className="mt-2 font-display text-3xl text-pine-dark">
+                              Names haven&apos;t been drawn yet!
+                            </h2>
+                            <p className="mt-2 max-w-md text-sm text-stone-500">
+                              Your organizer is still getting the group ready. While you wait, add a few gift ideas so your Secret Santa knows what you love.
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => setParticipantTab("wishlist")}
+                              className="mt-5 inline-flex items-center gap-2 rounded-2xl bg-pine px-5 py-2.5 text-sm font-extrabold text-white shadow-md shadow-pine/20 transition hover:bg-pine-dark"
+                            >
+                              <Plus size={16} /> Add to My Wishlist
+                            </button>
+                          </div>
+                        )}
+                      </motion.div>
+                    ) : (
+                      /* Tab 2: My Wishlist */
+                      <motion.div
+                        key="tab-wishlist"
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -8 }}
+                        transition={{ duration: 0.2 }}
+                        className="grid gap-4 lg:grid-cols-12"
+                      >
+                        {/* Left: Compact Form */}
+                        <form
+                          onSubmit={saveWish}
+                          className="space-y-3 rounded-3xl border border-stone-200/90 bg-white/90 p-5 shadow-sm backdrop-blur lg:col-span-5"
+                        >
+                          <div className="flex items-center justify-between">
+                            <h2 className="font-display text-2xl text-pine-dark">
+                              {editingWishId ? "Edit Gift Idea" : "Add Gift Idea"}
+                            </h2>
+                            {editingWishId && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setWishForm(emptyWish);
+                                  setEditingWishId(null);
+                                }}
+                                className="text-xs font-bold text-stone-400 hover:text-holly"
+                              >
+                                Cancel edit
+                              </button>
+                            )}
+                          </div>
+
+                          <label className="block text-xs font-bold text-stone-600">
+                            Gift Title *
+                            <input
+                              required
+                              maxLength={120}
+                              value={wishForm.title}
+                              onChange={(e) => setWishForm({ ...wishForm, title: e.target.value })}
+                              placeholder="Cozy wool scarf, hardcover book..."
+                              className="mt-1 w-full rounded-xl border border-stone-200 bg-snow px-3 py-2 text-sm font-semibold outline-none focus:border-pine"
+                            />
+                          </label>
+
+                          <label className="block text-xs font-bold text-stone-600">
+                            Notes <span className="font-normal text-stone-400">(size, color, preferences)</span>
+                            <textarea
+                              rows={2}
+                              maxLength={1000}
+                              value={wishForm.description}
+                              onChange={(e) => setWishForm({ ...wishForm, description: e.target.value })}
+                              placeholder="Forest green, medium, or any favorite brand..."
+                              className="mt-1 w-full resize-none rounded-xl border border-stone-200 bg-snow px-3 py-2 text-sm font-semibold outline-none focus:border-pine"
+                            />
+                          </label>
+
+                          <div className="grid grid-cols-2 gap-2.5">
+                            <label className="block text-xs font-bold text-stone-600">
+                              Link <span className="font-normal text-stone-400">(optional)</span>
+                              <input
+                                type="url"
+                                value={wishForm.productUrl}
+                                onChange={(e) => setWishForm({ ...wishForm, productUrl: e.target.value })}
+                                placeholder="https://..."
+                                className="mt-1 w-full rounded-xl border border-stone-200 bg-snow px-3 py-2 text-xs font-semibold outline-none focus:border-pine"
+                              />
+                            </label>
+                            <label className="block text-xs font-bold text-stone-600">
+                              Price <span className="font-normal text-stone-400">(optional)</span>
+                              <input
+                                type="number"
+                                min="0"
+                                max="1000000"
+                                step="0.01"
+                                value={wishForm.price}
+                                onChange={(e) => setWishForm({ ...wishForm, price: e.target.value })}
+                                placeholder="$25"
+                                className="mt-1 w-full rounded-xl border border-stone-200 bg-snow px-3 py-2 text-xs font-semibold outline-none focus:border-pine"
+                              />
+                            </label>
+                          </div>
+
+                          <div className="flex items-center gap-3">
+                            <label className="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-stone-300 bg-snow px-3 py-2 text-xs font-bold text-pine transition hover:border-pine hover:bg-pine-soft/40">
+                              <Upload size={14} />
+                              {wishForm.imageUrl ? "Change Photo" : "Add Photo (JPG/PNG)"}
+                              <input
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp"
+                                className="hidden"
+                                onChange={(e) => void uploadPicture(e.target.files?.[0])}
+                              />
+                            </label>
+                            {wishForm.imageUrl && (
+                              <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-stone-200">
+                                <Image
+                                  src={wishForm.imageUrl}
+                                  alt="Gift preview"
+                                  fill
+                                  sizes="44px"
+                                  className="object-cover"
+                                />
+                              </div>
+                            )}
+                          </div>
+
+                          <button
+                            type="submit"
+                            disabled={busy}
+                            className="shimmer-sweep flex w-full items-center justify-center gap-2 rounded-2xl bg-pine py-2.5 text-sm font-extrabold text-white shadow-md shadow-pine/20 transition hover:bg-pine-dark disabled:opacity-60"
+                          >
+                            {busy ? <LoaderCircle size={16} className="animate-spin" /> : <Plus size={16} />}
+                            {editingWishId ? "Save Changes" : "Add to Wishlist"}
+                          </button>
+                        </form>
+
+                        {/* Right: Own Wishlist Items */}
+                        <div className="rounded-3xl border border-stone-200/90 bg-white/90 p-5 shadow-sm backdrop-blur lg:col-span-7">
+                          <div className="mb-3 flex items-center justify-between">
+                            <div>
+                              <h2 className="font-display text-2xl text-pine-dark">Your Gift Ideas</h2>
+                              <p className="text-xs text-stone-500">
+                                Only your Secret Santa can see these ideas.
+                              </p>
+                            </div>
+                            <span className="rounded-full bg-pine-soft px-3 py-1 text-xs font-extrabold text-pine">
+                              {exchange.ownWishlist?.length || 0} saved
+                            </span>
+                          </div>
+
+                          {exchange.ownWishlist && exchange.ownWishlist.length > 0 ? (
+                            <div className="nice-scroll grid max-h-[340px] gap-3 overflow-y-auto pr-1">
+                              <AnimatePresence>
+                                {exchange.ownWishlist.map((wish, index) => (
+                                  <WishlistCard
+                                    key={wish.id}
+                                    wish={wish}
+                                    index={index}
+                                    own
+                                    onEdit={editWish}
+                                    onDelete={removeWish}
+                                  />
+                                ))}
+                              </AnimatePresence>
+                            </div>
+                          ) : (
+                            <div className="flex min-h-[240px] flex-col items-center justify-center rounded-2xl border border-dashed border-stone-200 bg-snow p-6 text-center">
+                              <Gift size={28} className="mb-2 text-gold" />
+                              <p className="text-sm font-bold text-stone-700">Your wishlist is empty</p>
+                              <p className="mt-1 max-w-xs text-xs text-stone-500">
+                                Add a few gift ideas on the left so your Secret Santa knows what would make you smile!
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              )}
+
+              {/* ================= VISITOR VIEW ================= */}
+              {exchange.role === "visitor" && (
+                <div className="mx-auto max-w-xl rounded-3xl border border-stone-200/90 bg-white/90 p-6 text-center shadow-sm backdrop-blur sm:p-8">
+                  <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-gold-soft text-pine">
+                    <LockKeyhole size={22} />
+                  </div>
+                  <h2 className="font-display text-3xl text-pine-dark">
+                    {exchange.event.status === "drawn"
+                      ? "Names have been drawn!"
+                      : "This exchange is getting ready"}
+                  </h2>
+                  <p className="mt-2 text-sm text-stone-500">
+                    To see your Secret Santa match and manage your wishlist, open the personal link sent by your organizer—or paste it below.
+                  </p>
+
+                  <div className="mt-4 flex flex-wrap justify-center gap-1.5">
+                    {exchange.participants.map((person) => (
+                      <span
+                        key={person.id}
+                        className="rounded-full bg-cream px-3 py-1 text-xs font-bold text-stone-700"
+                      >
+                        {person.name}
+                      </span>
+                    ))}
+                  </div>
+
+                  <form
+                    onSubmit={openFromInput}
+                    className="mt-5 flex flex-col gap-2 sm:flex-row"
+                  >
+                    <input
+                      value={codeInput}
+                      onChange={(e) => setCodeInput(e.target.value)}
+                      placeholder="Paste your private invite link..."
+                      className="flex-1 rounded-xl border border-stone-200 bg-snow px-3.5 py-2.5 text-sm font-semibold outline-none focus:border-pine"
+                    />
+                    <button
+                      type="submit"
+                      className="rounded-xl bg-pine px-4 py-2.5 text-xs font-extrabold text-white transition hover:bg-pine-dark"
+                    >
+                      Unlock View
+                    </button>
+                  </form>
+                </div>
+              )}
+            </motion.section>
+          )}
+        </AnimatePresence>
+      </main>
+
+      {/* ================= DRAW NAMES MODAL ================= */}
+      <AnimatePresence>
+        {showDraw && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget && !drawing) setShowDraw(false);
+            }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/45 p-4 backdrop-blur-sm"
+          >
+            <motion.div
+              role="dialog"
+              aria-modal="true"
+              initial={{ opacity: 0, scale: 0.94, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94, y: 12 }}
+              className="w-full max-w-md rounded-3xl border border-stone-200 bg-white p-6 text-center shadow-2xl"
+            >
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={drawing}
+                  onClick={() => setShowDraw(false)}
+                  aria-label="Close dialog"
+                  className="rounded-full p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="mx-auto flex justify-center">
+                <FestiveGift size="lg" shaking={drawing} />
+              </div>
+
+              <h2 className="mt-2 font-display text-3xl text-pine-dark">
+                {drawing ? "Shuffling names..." : "Ready to draw names?"}
+              </h2>
+              <p className="mt-2 text-sm text-stone-500">
+                {drawing
+                  ? "Picking a fair, secret match for everyone in the group."
+                  : `All ${exchange?.participants.length} guests will get 1 secret recipient. Nobody can draw themselves.`}
+              </p>
+
+              {error && <p className="mt-3 text-xs font-bold text-holly">{error}</p>}
+
+              <div className="mt-5 flex flex-col gap-2">
+                <button
+                  type="button"
+                  disabled={drawing}
+                  onClick={() => void runDraw()}
+                  className="shimmer-sweep flex w-full items-center justify-center gap-2 rounded-2xl bg-holly py-3 text-sm font-extrabold text-white shadow-md shadow-holly/20 transition hover:bg-holly-dark disabled:opacity-60"
+                >
+                  {drawing ? <LoaderCircle size={17} className="animate-spin" /> : <Sparkles size={17} />}
+                  {drawing ? "Drawing..." : "Draw Names Now"}
+                </button>
+                <button
+                  type="button"
+                  disabled={drawing}
+                  onClick={() => setShowDraw(false)}
+                  className="rounded-xl py-2 text-xs font-bold text-stone-400 hover:text-stone-600"
+                >
+                  Not yet
+                </button>
+              </div>
+            </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      <footer className="footer"><div className="footer-brand"><Gift size={16} /> MERRYMAKER</div><span>A little more magic, shared.</span><span className="footer-privacy"><LockKeyhole size={13} /> Private by design</span></footer>
-
-      <AnimatePresence>
-        {showCreate && <Modal onClose={() => setShowCreate(false)}>
-          <div className="modal-top"><span className="modal-icon"><Gift size={20} /></span><button className="icon-button" aria-label="Close dialog" onClick={() => setShowCreate(false)}><X size={18} /></button></div>
-          <p className="eyebrow">LET&apos;S MAKE A LITTLE MAGIC</p><h2>Start your exchange.</h2>
-          <p className="modal-intro">Name your gathering, add your people, and we&apos;ll take care of the secret part.</p>
-          <form onSubmit={createExchange} className="create-form">
-            <label>Exchange name<input required maxLength={100} value={eventName} onChange={(e) => setEventName(e.target.value)} /></label>
-            <label>Party date <span className="optional">optional</span><input type="date" value={partyDate} onChange={(e) => setPartyDate(e.target.value)} /></label>
-            <label>Who&apos;s joining? <span className="optional">at least 2</span></label>
-            <div className="draft-list">{draftNames.map((name, index) => <div className="draft-person" key={`${name}-${index}`}><span>{String(index + 1).padStart(2, "0")}</span>{name}<button type="button" aria-label={`Remove ${name}`} onClick={() => setDraftNames(draftNames.filter((_, i) => i !== index))}><X size={14} /></button></div>)}</div>
-            <div className="draft-add"><input value={newName} onChange={(e) => setNewName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addDraftName(); } }} placeholder="Add a name" aria-label="Participant name" /><button type="button" className="text-link" onClick={addDraftName}><Plus size={15} /> Add</button></div>
-            {error && <p className="inline-error">{error}</p>}
-            <button className="button button-green full-button create-submit" disabled={busy}>{busy ? <LoaderCircle className="spin" size={16} /> : null}Create the exchange <ChevronRight size={16} /></button>
-            <p className="form-footnote"><LockKeyhole size={13} /> No account needed. Your private organizer link is the key.</p>
-          </form>
-        </Modal>}
-      </AnimatePresence>
-
-      <AnimatePresence>
-        {showDraw && <Modal onClose={() => !drawing && setShowDraw(false)}>
-          <div className="modal-top"><span className="modal-icon"><Sparkles size={20} /></span><button className="icon-button" aria-label="Close dialog" onClick={() => setShowDraw(false)} disabled={drawing}><X size={18} /></button></div>
-          <p className="eyebrow">ONE LITTLE MOMENT</p><h2>{drawing ? "Let the magic happen..." : "Ready to draw?"}</h2>
-          <p className="modal-intro">{drawing ? "Making a fair, private match for everyone." : `This will draw ${exchange?.participants.length} names. Nobody gets themselves, and only each guest can see their match.`}</p>
-          <motion.div className="draw-modal-art" animate={drawing ? { rotateY: [0, 360, 720] } : { y: [0, -4, 0] }} transition={drawing ? { duration: 1.2, ease: "easeInOut" } : { duration: 2.4, repeat: Infinity }}>
-            <div className="mini-gift"><span /></div>
-          </motion.div>
-          {error && <p className="inline-error">{error}</p>}
-          <div className="modal-actions"><button className="button button-green full-button" onClick={() => void runDraw()} disabled={drawing}>{drawing ? <LoaderCircle className="spin" size={16} /> : <Sparkles size={16} />}{drawing ? "Drawing names" : "Draw the names"}</button><button className="text-link" onClick={() => setShowDraw(false)} disabled={drawing}>Not yet</button></div>
-        </Modal>}
-      </AnimatePresence>
-
-      {busy && !showCreate && !showDraw && <div className="page-loading" aria-label="Loading"><LoaderCircle className="spin" size={19} /></div>}
-    </main>
-  );
-}
-
-function WishlistItems({ wishes, emptyText, own = false, onEdit, onDelete }: {
-  wishes: Wish[]; emptyText: string; own?: boolean; onEdit?: (wish: Wish) => void; onDelete?: (id: string) => void;
-}) {
-  if (wishes.length === 0) return <div className="wishlist-empty"><span className="empty-gift"><Gift size={18} /></span><p>{emptyText}</p></div>;
-  return <div className="wish-cards">{wishes.map((wish, index) => <article className="wish-card" key={wish.id}>
-    <div className="wish-image">{wish.imageUrl ? <Image src={wish.imageUrl} alt={wish.title} width={720} height={480} sizes="(max-width: 620px) 100vw, 50vw" /> : <div className="wish-placeholder"><Gift size={24} strokeWidth={1.3} /><span>IDEA {String(index + 1).padStart(2, "0")}</span></div>}</div>
-    <div className="wish-card-content"><div className="wish-card-top"><span className="wish-number">{String(index + 1).padStart(2, "0")} / {String(wishes.length).padStart(2, "0")}</span>{wish.price !== null && <span className="wish-price">${Number(wish.price).toFixed(2)}</span>}</div>
-      <h3>{wish.title}</h3>{wish.description && <p>{wish.description}</p>}
-      <div className="wish-card-actions">{wish.productUrl && <a className="product-link" href={wish.productUrl} target="_blank" rel="noopener noreferrer">See the details <ArrowUpRight size={14} /></a>}
-        {own && <span className="own-actions"><button className="icon-button" aria-label={`Edit ${wish.title}`} onClick={() => onEdit?.(wish)}><Pencil size={14} /></button><button className="icon-button danger-icon" aria-label={`Delete ${wish.title}`} onClick={() => onDelete?.(wish.id)}><Trash2 size={14} /></button></span>}</div>
+      {/* Subtle Loading Pill */}
+      {busy && !showDraw && (
+        <div
+          aria-label="Loading"
+          className="fixed bottom-4 right-4 z-40 flex h-10 w-10 items-center justify-center rounded-full border border-stone-200 bg-white/95 text-pine shadow-md"
+        >
+          <LoaderCircle size={18} className="animate-spin" />
+        </div>
+      )}
     </div>
-  </article>)}</div>;
-}
-
-function Modal({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return <motion.div className="modal-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-    <motion.div className="modal" role="dialog" aria-modal="true" initial={{ opacity: 0, y: 16, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 10, scale: .98 }} transition={{ duration: .2 }}>
-      {children}
-    </motion.div>
-  </motion.div>;
+  );
 }
