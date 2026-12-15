@@ -193,7 +193,7 @@ export default function Home() {
       setCodeInput(data.event.code);
       setAccessToken(resolvedParticipantToken);
       setOrganizerToken(managerToken);
-      setParticipantTab(data.event.status === "drawn" ? "match" : "wishlist");
+      setParticipantTab("match");
       setMatchRevealed(false);
       setSelectedCandidate(null);
 
@@ -271,7 +271,8 @@ export default function Home() {
           setNotice("Names were just drawn! Tap to unwrap your Secret Santa!");
         } else if (active.event.status === "drawn" && data.event.status === "setup") {
           setMatchRevealed(false);
-          setParticipantTab("wishlist");
+          setShowWishModal(false);
+          setParticipantTab("match");
           setNotice("The organizer reset the draw.");
         }
       }
@@ -1211,7 +1212,7 @@ export default function Home() {
               {/* ================= PARTICIPANT DASHBOARD ================= */}
               {exchange.role === "participant" && (
                 <div className="space-y-3">
-                  {/* Welcome + Tab Switcher */}
+                  {/* Welcome + Tab Switcher (Wishlists only appear after the draw) */}
                   <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-stone-200/80 bg-white/90 px-4 py-2 shadow-sm backdrop-blur">
                     <div className="flex items-center gap-2">
                       <p className="text-xs font-bold text-stone-700 sm:text-sm">
@@ -1234,211 +1235,213 @@ export default function Home() {
                       </button>
                     </div>
 
-                    <div className="grid grid-cols-2 rounded-xl bg-cream p-1">
-                      {[
-                        { id: "match", label: "Secret Match" },
-                        { id: "wishlist", label: `My Wishlist (${exchange.ownWishlist?.length || 0})` },
-                      ].map((tab) => {
-                        const active = participantTab === tab.id;
-                        return (
-                          <button
-                            key={tab.id}
-                            type="button"
-                            onClick={() => setParticipantTab(tab.id as "match" | "wishlist")}
-                            className={`relative rounded-lg px-3 py-1.5 text-xs font-extrabold transition ${
-                              active ? "text-pine-dark" : "text-stone-500 hover:text-stone-700"
-                            }`}
-                          >
-                            {active && (
-                              <motion.span
-                                layoutId="participant-tab-pill"
-                                transition={{ type: "spring", stiffness: 360, damping: 28 }}
-                                className="absolute inset-0 rounded-lg bg-white shadow-sm"
-                              />
-                            )}
-                            <span className="relative z-10 flex items-center gap-1.5">
-                              {tab.label}
-                              {tab.id === "match" && exchange.event.status === "drawn" && (
-                                <span className="h-2 w-2 rounded-full bg-holly" />
+                    {exchange.event.status === "drawn" ? (
+                      <div className="grid grid-cols-2 rounded-xl bg-cream p-1">
+                        {[
+                          { id: "match", label: "Secret Match" },
+                          { id: "wishlist", label: `My Wishlist (${exchange.ownWishlist?.length || 0})` },
+                        ].map((tab) => {
+                          const active = participantTab === tab.id;
+                          return (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => setParticipantTab(tab.id as "match" | "wishlist")}
+                              className={`relative rounded-lg px-3 py-1.5 text-xs font-extrabold transition ${
+                                active ? "text-pine-dark" : "text-stone-500 hover:text-stone-700"
+                              }`}
+                            >
+                              {active && (
+                                <motion.span
+                                  layoutId="participant-tab-pill"
+                                  transition={{ type: "spring", stiffness: 360, damping: 28 }}
+                                  className="absolute inset-0 rounded-lg bg-white shadow-sm"
+                                />
                               )}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
+                              <span className="relative z-10 flex items-center gap-1.5">
+                                {tab.label}
+                                {tab.id === "match" && (
+                                  <span className="h-2 w-2 rounded-full bg-holly" />
+                                )}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-gold-soft px-3 py-1 text-[11px] font-extrabold text-amber-900">
+                        <Users size={12} className="text-pine" />
+                        {exchange.participants.filter((p) => p.claimed).length} of {exchange.participants.length} ready
+                      </span>
+                    )}
                   </div>
 
-                  <AnimatePresence mode="wait">
-                    {participantTab === "match" ? (
-                      <motion.div
-                        key="tab-match"
-                        initial={{ opacity: 0, y: 8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -8 }}
-                        transition={{ duration: 0.18 }}
-                      >
-                        {exchange.event.status === "drawn" && exchange.assignedRecipient ? (
-                          <div className="grid gap-3 lg:grid-cols-12">
-                            {/* Match Reveal Card */}
-                            <div className="flex flex-col items-center justify-center rounded-3xl border border-stone-200/90 bg-gradient-to-b from-white to-cream/70 p-4 text-center shadow-sm sm:p-5 lg:col-span-4">
-                              <FestiveGift size="sm" opened={matchRevealed} />
+                  {exchange.event.status !== "drawn" ? (
+                    <div className="flex flex-col items-center justify-center rounded-3xl border border-stone-200/90 bg-white/95 p-6 text-center shadow-sm sm:p-8">
+                      <FestiveGift size="md" />
+                      <h2 className="mt-2 font-display text-2xl text-pine-dark sm:text-3xl">
+                        You&apos;re in, {exchange.participant?.name}!
+                      </h2>
+                      <p className="mt-1.5 max-w-md text-xs leading-relaxed text-stone-500 sm:text-sm">
+                        Waiting for the organizer to draw names. Once they draw, your Secret Santa match and wishlists will unlock here automatically!
+                      </p>
+                    </div>
+                  ) : (
+                    <AnimatePresence mode="wait">
+                      {participantTab === "match" ? (
+                        <motion.div
+                          key="tab-match"
+                          initial={{ opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -8 }}
+                          transition={{ duration: 0.18 }}
+                        >
+                          {exchange.assignedRecipient && (
+                            <div className="grid gap-3 lg:grid-cols-12">
+                              {/* Match Reveal Card */}
+                              <div className="flex flex-col items-center justify-center rounded-3xl border border-stone-200/90 bg-gradient-to-b from-white to-cream/70 p-4 text-center shadow-sm sm:p-5 lg:col-span-4">
+                                <FestiveGift size="sm" opened={matchRevealed} />
 
-                              <span className="mt-1 text-[11px] font-extrabold uppercase tracking-wider text-pine">
-                                Your Secret Match
-                              </span>
-
-                              <AnimatePresence mode="wait">
-                                {matchRevealed ? (
-                                  <motion.div
-                                    key="revealed"
-                                    initial={{ opacity: 0, scale: 0.85, y: 6 }}
-                                    animate={{ opacity: 1, scale: 1, y: 0 }}
-                                    exit={{ opacity: 0, scale: 0.9 }}
-                                    transition={{ type: "spring", stiffness: 260, damping: 18 }}
-                                    className="mt-1"
-                                  >
-                                    <h2 className="font-display text-3xl text-holly sm:text-4xl">
-                                      {exchange.assignedRecipient.name}
-                                    </h2>
-                                    <div className="no-print mt-3 flex items-center justify-center gap-2">
-                                      <button
-                                        type="button"
-                                        onClick={() => setMatchRevealed(false)}
-                                        className="inline-flex items-center gap-1 rounded-xl bg-stone-100 px-3 py-1.5 text-xs font-bold text-stone-600 transition hover:bg-stone-200"
-                                      >
-                                        <EyeOff size={13} /> Hide
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => window.print()}
-                                        className="inline-flex items-center gap-1 rounded-xl bg-pine-soft px-3 py-1.5 text-xs font-bold text-pine transition hover:bg-pine hover:text-white"
-                                      >
-                                        <Printer size={13} /> Print
-                                      </button>
-                                    </div>
-                                  </motion.div>
-                                ) : (
-                                  <motion.div
-                                    key="hidden"
-                                    initial={{ opacity: 0 }}
-                                    animate={{ opacity: 1 }}
-                                    exit={{ opacity: 0 }}
-                                    className="mt-2"
-                                  >
-                                    <button
-                                      type="button"
-                                      onClick={() => setMatchRevealed(true)}
-                                      className="shimmer-sweep inline-flex items-center gap-2 rounded-2xl bg-holly px-4 py-2.5 text-xs font-extrabold text-white shadow-md shadow-holly/20 transition hover:bg-holly-dark sm:text-sm"
-                                    >
-                                      <Eye size={15} /> Tap to Unwrap
-                                    </button>
-                                  </motion.div>
-                                )}
-                              </AnimatePresence>
-                            </div>
-
-                            {/* Recipient Wishlist */}
-                            <div className="rounded-3xl border border-stone-200/90 bg-white/95 p-4 shadow-sm backdrop-blur sm:p-5 lg:col-span-8">
-                              <div className="mb-2.5 flex items-center justify-between">
-                                <h2 className="font-display text-2xl text-pine-dark">
-                                  {matchRevealed
-                                    ? `${exchange.assignedRecipient.name}'s Wishlist`
-                                    : "Their Wishlist"}
-                                </h2>
-                                <span className="rounded-full bg-cream px-2.5 py-0.5 text-xs font-bold text-stone-600">
-                                  {exchange.recipientWishlist?.length || 0} items
+                                <span className="mt-1 text-[11px] font-extrabold uppercase tracking-wider text-pine">
+                                  Your Secret Match
                                 </span>
+
+                                <AnimatePresence mode="wait">
+                                  {matchRevealed ? (
+                                    <motion.div
+                                      key="revealed"
+                                      initial={{ opacity: 0, scale: 0.85, y: 6 }}
+                                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                                      exit={{ opacity: 0, scale: 0.9 }}
+                                      transition={{ type: "spring", stiffness: 260, damping: 18 }}
+                                      className="mt-1"
+                                    >
+                                      <h2 className="font-display text-3xl text-holly sm:text-4xl">
+                                        {exchange.assignedRecipient.name}
+                                      </h2>
+                                      <div className="no-print mt-3 flex items-center justify-center gap-2">
+                                        <button
+                                          type="button"
+                                          onClick={() => setMatchRevealed(false)}
+                                          className="inline-flex items-center gap-1 rounded-xl bg-stone-100 px-3 py-1.5 text-xs font-bold text-stone-600 transition hover:bg-stone-200"
+                                        >
+                                          <EyeOff size={13} /> Hide
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => window.print()}
+                                          className="inline-flex items-center gap-1 rounded-xl bg-pine-soft px-3 py-1.5 text-xs font-bold text-pine transition hover:bg-pine hover:text-white"
+                                        >
+                                          <Printer size={13} /> Print
+                                        </button>
+                                      </div>
+                                    </motion.div>
+                                  ) : (
+                                    <motion.div
+                                      key="hidden"
+                                      initial={{ opacity: 0 }}
+                                      animate={{ opacity: 1 }}
+                                      exit={{ opacity: 0 }}
+                                      className="mt-2"
+                                    >
+                                      <button
+                                        type="button"
+                                        onClick={() => setMatchRevealed(true)}
+                                        className="shimmer-sweep inline-flex items-center gap-2 rounded-2xl bg-holly px-4 py-2.5 text-xs font-extrabold text-white shadow-md shadow-holly/20 transition hover:bg-holly-dark sm:text-sm"
+                                      >
+                                        <Eye size={15} /> Tap to Unwrap
+                                      </button>
+                                    </motion.div>
+                                  )}
+                                </AnimatePresence>
                               </div>
 
-                              {exchange.recipientWishlist && exchange.recipientWishlist.length > 0 ? (
-                                <div className="nice-scroll grid max-h-[38vh] gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2 lg:max-h-[360px]">
-                                  {exchange.recipientWishlist.map((wish, index) => (
-                                    <WishlistCard key={wish.id} wish={wish} index={index} />
-                                  ))}
+                              {/* Recipient Wishlist */}
+                              <div className="rounded-3xl border border-stone-200/90 bg-white/95 p-4 shadow-sm backdrop-blur sm:p-5 lg:col-span-8">
+                                <div className="mb-2.5 flex items-center justify-between">
+                                  <h2 className="font-display text-2xl text-pine-dark">
+                                    {matchRevealed
+                                      ? `${exchange.assignedRecipient.name}'s Wishlist`
+                                      : "Their Wishlist"}
+                                  </h2>
+                                  <span className="rounded-full bg-cream px-2.5 py-0.5 text-xs font-bold text-stone-600">
+                                    {exchange.recipientWishlist?.length || 0} items
+                                  </span>
                                 </div>
-                              ) : (
-                                <div className="flex min-h-[140px] flex-col items-center justify-center rounded-2xl border border-dashed border-stone-200 bg-snow p-5 text-center">
-                                  <Gift size={24} className="mb-1.5 text-gold" />
-                                  <p className="text-xs font-bold text-stone-700 sm:text-sm">No gift ideas added yet</p>
-                                  <p className="mt-0.5 text-[11px] text-stone-500">
-                                    Check back later—your match can add ideas anytime!
-                                  </p>
-                                </div>
-                              )}
+
+                                {exchange.recipientWishlist && exchange.recipientWishlist.length > 0 ? (
+                                  <div className="nice-scroll grid max-h-[38vh] gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2 lg:max-h-[360px]">
+                                    {exchange.recipientWishlist.map((wish, index) => (
+                                      <WishlistCard key={wish.id} wish={wish} index={index} />
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <div className="flex min-h-[140px] flex-col items-center justify-center rounded-2xl border border-dashed border-stone-200 bg-snow p-5 text-center">
+                                    <Gift size={24} className="mb-1.5 text-gold" />
+                                    <p className="text-xs font-bold text-stone-700 sm:text-sm">No gift ideas added yet</p>
+                                    <p className="mt-0.5 text-[11px] text-stone-500">
+                                      Check back later—your match can add ideas anytime!
+                                    </p>
+                                  </div>
+                                )}
+                              </div>
                             </div>
-                          </div>
-                        ) : (
-                          <div className="flex flex-col items-center justify-center rounded-3xl border border-stone-200/90 bg-white/95 p-6 text-center shadow-sm sm:p-8">
-                            <FestiveGift size="sm" />
-                            <h2 className="mt-2 font-display text-2xl text-pine-dark sm:text-3xl">
-                              Names haven&apos;t been drawn yet!
-                            </h2>
-                            <p className="mt-1.5 max-w-md text-xs text-stone-500 sm:text-sm">
-                              Your organizer is getting the group ready. Add gift ideas to your wishlist while you wait!
-                            </p>
+                          )}
+                        </motion.div>
+                      ) : (
+                        /* Tab 2: My Wishlist (Compact list + Modal for Add/Edit so zero scrolling on mobile!) */
+                        <motion.div
+                          key="tab-wishlist"
+                          initial={{ opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -8 }}
+                          transition={{ duration: 0.18 }}
+                          className="rounded-3xl border border-stone-200/90 bg-white/95 p-4 shadow-sm backdrop-blur sm:p-5"
+                        >
+                          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <h2 className="font-display text-2xl text-pine-dark">Your Gift Ideas</h2>
+                              <p className="text-xs text-stone-500">
+                                Only your Secret Santa can see these ideas.
+                              </p>
+                            </div>
                             <button
                               type="button"
-                              onClick={() => setParticipantTab("wishlist")}
-                              className="mt-4 inline-flex items-center gap-1.5 rounded-2xl bg-pine px-4 py-2.5 text-xs font-extrabold text-white shadow-md shadow-pine/20 transition hover:bg-pine-dark sm:text-sm"
+                              onClick={openAddWishModal}
+                              className="shimmer-sweep inline-flex items-center gap-1.5 rounded-2xl bg-pine px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-pine-dark sm:text-sm"
                             >
-                              <Plus size={15} /> Go to My Wishlist
+                              <Plus size={16} /> Add Gift Idea
                             </button>
                           </div>
-                        )}
-                      </motion.div>
-                    ) : (
-                      /* Tab 2: My Wishlist (Compact list + Modal for Add/Edit so zero scrolling on mobile!) */
-                      <motion.div
-                        key="tab-wishlist"
-                        initial={{ opacity: 0, y: 8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -8 }}
-                        transition={{ duration: 0.18 }}
-                        className="rounded-3xl border border-stone-200/90 bg-white/95 p-4 shadow-sm backdrop-blur sm:p-5"
-                      >
-                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <h2 className="font-display text-2xl text-pine-dark">Your Gift Ideas</h2>
-                            <p className="text-xs text-stone-500">
-                              Only your Secret Santa can see these ideas.
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={openAddWishModal}
-                            className="shimmer-sweep inline-flex items-center gap-1.5 rounded-2xl bg-pine px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-pine-dark sm:text-sm"
-                          >
-                            <Plus size={16} /> Add Gift Idea
-                          </button>
-                        </div>
 
-                        {exchange.ownWishlist && exchange.ownWishlist.length > 0 ? (
-                          <div className="nice-scroll grid max-h-[52vh] gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2">
-                            <AnimatePresence>
-                              {exchange.ownWishlist.map((wish, index) => (
-                                <WishlistCard
-                                  key={wish.id}
-                                  wish={wish}
-                                  index={index}
-                                  own
-                                  onEdit={openEditWishModal}
-                                  onDelete={removeWish}
-                                />
-                              ))}
-                            </AnimatePresence>
-                          </div>
-                        ) : (
-                          <div className="flex min-h-[190px] flex-col items-center justify-center rounded-2xl border border-dashed border-stone-200 bg-snow p-6 text-center">
-                            <Gift size={28} className="mb-2 text-gold" />
-                            <p className="text-sm font-bold text-stone-700">Your wishlist is empty</p>
-                            <p className="mt-1 max-w-xs text-xs text-stone-500">
-                              Tap &ldquo;Add Gift Idea&rdquo; above so your Secret Santa knows what you&apos;d love!
-                            </p>
-                          </div>
-                        )}
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
+                          {exchange.ownWishlist && exchange.ownWishlist.length > 0 ? (
+                            <div className="nice-scroll grid max-h-[52vh] gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2">
+                              <AnimatePresence>
+                                {exchange.ownWishlist.map((wish, index) => (
+                                  <WishlistCard
+                                    key={wish.id}
+                                    wish={wish}
+                                    index={index}
+                                    own
+                                    onEdit={openEditWishModal}
+                                    onDelete={removeWish}
+                                  />
+                                ))}
+                              </AnimatePresence>
+                            </div>
+                          ) : (
+                            <div className="flex min-h-[190px] flex-col items-center justify-center rounded-2xl border border-dashed border-stone-200 bg-snow p-6 text-center">
+                              <Gift size={28} className="mb-2 text-gold" />
+                              <p className="text-sm font-bold text-stone-700">Your wishlist is empty</p>
+                              <p className="mt-1 max-w-xs text-xs text-stone-500">
+                                Tap &ldquo;Add Gift Idea&rdquo; above so your Secret Santa knows what you&apos;d love!
+                              </p>
+                            </div>
+                          )}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  )}
                 </div>
               )}
 
