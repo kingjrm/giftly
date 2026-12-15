@@ -1283,14 +1283,61 @@ export default function Home() {
                   </div>
 
                   {exchange.event.status !== "drawn" ? (
-                    <div className="flex flex-col items-center justify-center rounded-3xl border border-stone-200/90 bg-white/95 p-6 text-center shadow-sm sm:p-8">
-                      <FestiveGift size="md" />
-                      <h2 className="mt-2 font-display text-2xl text-pine-dark sm:text-3xl">
-                        You&apos;re in, {exchange.participant?.name}!
-                      </h2>
-                      <p className="mt-1.5 max-w-md text-xs leading-relaxed text-stone-500 sm:text-sm">
-                        Waiting for the organizer to draw names. Once they draw, your Secret Santa match and wishlists will unlock here automatically!
-                      </p>
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gold/40 bg-gold-soft/75 px-4 py-3">
+                        <div className="flex items-center gap-2.5">
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-holly shadow-sm">
+                            <Sparkles size={16} />
+                          </span>
+                          <div className="text-xs text-stone-700">
+                            <strong className="text-pine-dark">Names haven&apos;t been drawn yet.</strong>{" "}
+                            Add your wishlist now—your Secret Match will appear here as soon as the organizer draws!
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="rounded-3xl border border-stone-200/90 bg-white/95 p-4 shadow-sm backdrop-blur sm:p-5">
+                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h2 className="font-display text-2xl text-pine-dark">Your Wishlist</h2>
+                            <p className="text-xs text-stone-500">
+                              Whoever draws your name later will see these gift ideas.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={openAddWishModal}
+                            className="shimmer-sweep inline-flex items-center gap-1.5 rounded-2xl bg-pine px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-pine-dark sm:text-sm"
+                          >
+                            <Plus size={16} /> Add Gift Idea
+                          </button>
+                        </div>
+
+                        {exchange.ownWishlist && exchange.ownWishlist.length > 0 ? (
+                          <div className="nice-scroll grid max-h-[45vh] gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2">
+                            <AnimatePresence>
+                              {exchange.ownWishlist.map((wish, index) => (
+                                <WishlistCard
+                                  key={wish.id}
+                                  wish={wish}
+                                  index={index}
+                                  own
+                                  onEdit={openEditWishModal}
+                                  onDelete={removeWish}
+                                />
+                              ))}
+                            </AnimatePresence>
+                          </div>
+                        ) : (
+                          <div className="flex min-h-[160px] flex-col items-center justify-center rounded-2xl border border-dashed border-stone-200 bg-snow p-6 text-center">
+                            <Gift size={28} className="mb-2 text-gold" />
+                            <p className="text-sm font-bold text-stone-700">Your wishlist is empty</p>
+                            <p className="mt-1 max-w-xs text-xs text-stone-500">
+                              Tap &ldquo;Add Gift Idea&rdquo; above so whoever gets your name knows what you&apos;d love!
+                            </p>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   ) : (
                     <AnimatePresence mode="wait">

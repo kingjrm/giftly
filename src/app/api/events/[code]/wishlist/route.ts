@@ -32,9 +32,6 @@ export async function POST(request: Request, { params }: Params) {
     const { code } = await params;
     const access = await getOwner(request, code);
     if (!access) return Response.json({ error: "Open your personal participant link to edit this wishlist." }, { status: 403 });
-    if (access.event.status !== "drawn") {
-      return Response.json({ error: "Wishlists unlock after names have been drawn." }, { status: 409 });
-    }
     const body = await request.json();
     const item = validate(body);
     if ("error" in item) return Response.json({ error: item.error }, { status: 400 });
@@ -63,9 +60,6 @@ export async function PATCH(request: Request, { params }: Params) {
     const { code } = await params;
     const access = await getOwner(request, code);
     if (!access) return Response.json({ error: "Open your personal participant link to edit this wishlist." }, { status: 403 });
-    if (access.event.status !== "drawn") {
-      return Response.json({ error: "Wishlists unlock after names have been drawn." }, { status: 409 });
-    }
     const body = await request.json();
     const item = validate(body);
     if ("error" in item) return Response.json({ error: item.error }, { status: 400 });
@@ -99,9 +93,6 @@ export async function DELETE(request: Request, { params }: Params) {
     const { code } = await params;
     const access = await getOwner(request, code);
     if (!access) return Response.json({ error: "Open your personal participant link to edit this wishlist." }, { status: 403 });
-    if (access.event.status !== "drawn") {
-      return Response.json({ error: "Wishlists unlock after names have been drawn." }, { status: 409 });
-    }
     const body = await request.json();
     const db = supabase();
     const { data: item, error: findError } = await db.from("wishlist_items").select("image_path")
