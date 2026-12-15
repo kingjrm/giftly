@@ -43,6 +43,8 @@ alter table public.wishlist_items enable row level security;
 
 -- All reads and writes go through the Next.js server using the service role key.
 -- Do not add anon/authenticated policies for these tables.
+grant usage on schema public to service_role;
+grant all privileges on table public.events, public.participants, public.wishlist_items to service_role;
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('wishlist-images', 'wishlist-images', false, 5242880, array['image/jpeg', 'image/png', 'image/webp'])

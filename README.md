@@ -23,7 +23,7 @@ A private, account-free Christmas gift exchange built with Next.js, TypeScript, 
 
 8. Visit `http://localhost:3000`.
 
-The app's API uses the Supabase service role on the server. Row-level security is enabled without public policies, and event, participant, and wishlist data is never queried directly from the browser. Wishlist photos are stored in the private `wishlist-images` bucket and exposed using short-lived signed URLs.
+The app's API uses the Supabase service role on the server. The schema grants this role access to the exchange tables while row-level security remains enabled without public policies; event, participant, and wishlist data is never queried directly from the browser. Wishlist photos are stored in the private `wishlist-images` bucket and exposed using short-lived signed URLs.
 
 Unexpected API failures are logged in Vercel under **Logs → Functions**. The app displays a request reference with server errors so you can match the message to a log entry. The health endpoint never returns environment variable values or database contents.
 
