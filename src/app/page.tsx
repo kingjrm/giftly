@@ -7,6 +7,8 @@ import {
   ArrowLeft,
   Calendar,
   Check,
+  ChevronDown,
+  ChevronRight,
   Copy,
   Download,
   Eye,
@@ -20,9 +22,11 @@ import {
   Plus,
   Printer,
   RefreshCw,
+  Share2,
   Sparkles,
   Trash2,
   Upload,
+  UserCheck,
   Users,
   X,
 } from "lucide-react";
@@ -142,6 +146,8 @@ export default function Home() {
   const [matchRevealed, setMatchRevealed] = useState(false);
   const [wishForm, setWishForm] = useState<WishForm>(emptyWish);
   const [editingWishId, setEditingWishId] = useState<string | null>(null);
+  const [selectedCandidate, setSelectedCandidate] = useState<Person | null>(null);
+  const [showIndividualLinks, setShowIndividualLinks] = useState(false);
 
   const loadExchange = useCallback(async (eventCode: string, participantToken = "", managerToken = "") => {
     setBusy(true);
@@ -256,7 +262,7 @@ export default function Home() {
       setNewName("");
       updateQuery(result.code, { organizer: result.organizerToken });
       await loadExchange(result.code, "", result.organizerToken);
-      setNotice("Exchange created! Draw names whenever you're ready, then share each person's private link.");
+      setNotice("Exchange created! Share your single group link with everyone, or draw names now.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not create the exchange.");
     } finally {
@@ -309,6 +315,33 @@ export default function Home() {
     }
   };
 
+  const selectSelf = async (person: Person) => {
+    if (!exchange) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result: { accessToken: string } = await requestJson(
+        `/api/events/${exchange.event.code}/select`,
+        undefined,
+        { method: "POST", body: JSON.stringify({ participantId: person.id }) },
+      );
+      setSelectedCandidate(null);
+      updateQuery(exchange.event.code, { access: result.accessToken });
+      await loadExchange(exchange.event.code, result.accessToken, "");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not open your view.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const switchPerson = () => {
+    if (!exchange) return;
+    setSelectedCandidate(null);
+    updateQuery(exchange.event.code, {});
+    void loadExchange(exchange.event.code, "", "");
+  };
+
   const runDraw = async () => {
     if (!exchange) return;
     setDrawing(true);
@@ -318,7 +351,7 @@ export default function Home() {
       await requestJson(`/api/events/${exchange.event.code}/draw`, organizerToken, { method: "POST" });
       await loadExchange(exchange.event.code, accessToken, organizerToken);
       setShowDraw(false);
-      setNotice("Names are drawn! Send each guest their private link so they can unwrap their match.");
+      setNotice("Names are drawn! Anyone with the shared link can now pick their name to unwrap their match.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The draw could not be completed.");
     } finally {
@@ -558,7 +591,7 @@ export default function Home() {
                     </li>
                     <li className="flex items-center gap-2.5">
                       <span className="flex h-6 w-6 items-center justify-center rounded-full bg-gold text-xs text-white">3</span>
-                      Send private wishlist links
+                      Share one link with everyone
                     </li>
                   </ol>
                 </div>
@@ -1022,82 +1055,121 @@ export default function Home() {
                     </div>
                   </div>
 
-                  {/* Right Panel: Private Invite Links (Immediately visible, no scrolling!) */}
-                  <div className="no-print flex flex-col rounded-3xl border border-stone-200/90 bg-white/90 p-5 shadow-sm backdrop-blur lg:col-span-7">
-                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <h2 className="font-display text-2xl text-pine-dark">Private Invite Links</h2>
-                        <p className="text-xs text-stone-500">
-                          Send each person only their own link—it reveals their match &amp; wishlist.
-                        </p>
+                  {/* Right Panel: One Shared Link (Plus optional individual links) */}
+                  <div className="no-print flex flex-col justify-between rounded-3xl border border-stone-200/90 bg-white/90 p-5 shadow-sm backdrop-blur lg:col-span-7">
+                    <div>
+                      <div className="mb-3 flex items-center gap-2">
+                        <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-pine-soft text-pine">
+                          <Share2 size={18} />
+                        </span>
+                        <div>
+                          <h2 className="font-display text-2xl text-pine-dark">Share One Link</h2>
+                          <p className="text-xs text-stone-500">
+                            Send this single link to your group—each person picks their name to see their match &amp; wishlist.
+                          </p>
+                        </div>
                       </div>
+
+                      <div className="rounded-2xl border border-pine/20 bg-pine-soft/45 p-4">
+                        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+                          <div className="flex-1 truncate rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-xs font-bold text-stone-700">
+                            {typeof window !== "undefined" ? eventUrl(exchange.event.code) : `?event=${exchange.event.code}`}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void copyText(
+                                eventUrl(exchange.event.code),
+                                "shared-link",
+                                "Shared group link copied! Send it to your group.",
+                              )
+                            }
+                            className="shimmer-sweep inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-pine px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-pine-dark"
+                          >
+                            {copiedKey === "shared-link" ? <Check size={15} /> : <Copy size={15} />}
+                            {copiedKey === "shared-link" ? "Copied Link!" : "Copy Shared Link"}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Optional individual links toggle */}
                       {inviteLinks.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={copyAllInvites}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-pine px-3.5 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-pine-dark"
-                        >
-                          {copiedKey === "all-invites" ? <Check size={14} /> : <Copy size={14} />}
-                          {copiedKey === "all-invites" ? "Copied All!" : "Copy All Links"}
-                        </button>
+                        <div className="mt-4">
+                          <button
+                            type="button"
+                            onClick={() => setShowIndividualLinks((prev) => !prev)}
+                            className="inline-flex items-center gap-1.5 text-xs font-extrabold text-stone-500 transition hover:text-pine"
+                          >
+                            {showIndividualLinks ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                            Or send individual links per person ({inviteLinks.length})
+                          </button>
+
+                          <AnimatePresence>
+                            {showIndividualLinks && (
+                              <motion.div
+                                initial={{ opacity: 0, height: 0 }}
+                                animate={{ opacity: 1, height: "auto" }}
+                                exit={{ opacity: 0, height: 0 }}
+                                className="overflow-hidden"
+                              >
+                                <div className="mt-2 flex items-center justify-between pb-1.5">
+                                  <span className="text-[11px] font-semibold text-stone-400">
+                                    Direct links skip the name picker:
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={copyAllInvites}
+                                    className="inline-flex items-center gap-1 rounded-lg bg-cream px-2.5 py-1 text-[11px] font-extrabold text-pine-dark hover:bg-pine-soft"
+                                  >
+                                    {copiedKey === "all-invites" ? <Check size={12} /> : <Copy size={12} />}
+                                    {copiedKey === "all-invites" ? "Copied All" : "Copy All"}
+                                  </button>
+                                </div>
+                                <div className="nice-scroll max-h-[160px] divide-y divide-stone-100 overflow-y-auto rounded-2xl border border-stone-100 bg-snow/70 px-3">
+                                  {inviteLinks.map((invite, index) => {
+                                    const key = `invite-${index}`;
+                                    const isCopied = copiedKey === key;
+                                    return (
+                                      <div
+                                        key={`${invite.token}-${index}`}
+                                        className="flex items-center justify-between gap-3 py-2"
+                                      >
+                                        <span className="truncate text-xs font-bold text-stone-800">
+                                          {invite.name}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            void copyText(
+                                              guestUrl(invite.token),
+                                              key,
+                                              `Private link for ${invite.name} copied!`,
+                                            )
+                                          }
+                                          className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition ${
+                                            isCopied
+                                              ? "bg-pine text-white"
+                                              : "bg-white text-pine-dark shadow-sm hover:bg-pine-soft"
+                                          }`}
+                                        >
+                                          {isCopied ? <Check size={12} /> : <Link2 size={12} />}
+                                          {isCopied ? "Copied" : "Copy"}
+                                        </button>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
+                        </div>
                       )}
                     </div>
-
-                    {inviteLinks.length > 0 ? (
-                      <div className="nice-scroll max-h-[290px] flex-1 divide-y divide-stone-100 overflow-y-auto pr-1">
-                        {inviteLinks.map((invite, index) => {
-                          const key = `invite-${index}`;
-                          const isCopied = copiedKey === key;
-                          return (
-                            <div
-                              key={`${invite.token}-${index}`}
-                              className="flex items-center justify-between gap-3 py-2"
-                            >
-                              <span className="truncate text-sm font-bold text-stone-800">
-                                {invite.name}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void copyText(
-                                    guestUrl(invite.token),
-                                    key,
-                                    `Private link for ${invite.name} copied!`,
-                                  )
-                                }
-                                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
-                                  isCopied
-                                    ? "bg-pine text-white"
-                                    : "bg-cream text-pine-dark hover:bg-pine-soft"
-                                }`}
-                              >
-                                {isCopied ? <Check size={13} /> : <Link2 size={13} />}
-                                {isCopied ? "Copied!" : "Copy Link"}
-                              </button>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    ) : (
-                      <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-stone-200 bg-snow p-6 text-center">
-                        <LockKeyhole size={24} className="mb-2 text-gold" />
-                        <p className="max-w-sm text-xs leading-relaxed text-stone-500">
-                          Private guest invite links are saved only in the browser that created this exchange. You can still share the public event link below.
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => void copyText(eventUrl(exchange.event.code), "public-link", "Event link copied!")}
-                          className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-pine-soft px-3.5 py-2 text-xs font-extrabold text-pine"
-                        >
-                          <Link2 size={14} /> Copy Public Event Link
-                        </button>
-                      </div>
-                    )}
 
                     {/* Compact Host Link Strip */}
                     <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-gold/30 bg-gold-soft/60 px-4 py-2.5">
                       <div className="text-xs font-bold text-stone-700">
-                        <span className="text-amber-900">Your Host Link:</span> Keep private—bookmark it to manage this event.
+                        <span className="text-amber-900">Your Host Link:</span> Keep private—bookmark it to manage or draw names.
                       </div>
                       <button
                         type="button"
@@ -1123,9 +1195,18 @@ export default function Home() {
                 <div className="space-y-4">
                   {/* Welcome + Tab Switcher */}
                   <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-200/80 bg-white/85 px-4 py-2.5 shadow-sm backdrop-blur">
-                    <p className="text-sm font-bold text-stone-700">
-                      Welcome, <span className="font-display text-xl text-holly">{exchange.participant?.name}</span>!
-                    </p>
+                    <div className="flex items-center gap-2.5">
+                      <p className="text-sm font-bold text-stone-700">
+                        Welcome, <span className="font-display text-xl text-holly">{exchange.participant?.name}</span>!
+                      </p>
+                      <button
+                        type="button"
+                        onClick={switchPerson}
+                        className="rounded-full border border-stone-200 bg-snow px-2.5 py-0.5 text-[11px] font-bold text-stone-500 transition hover:border-pine/40 hover:text-pine"
+                      >
+                        Switch person
+                      </button>
+                    </div>
 
                     <div className="grid grid-cols-2 rounded-xl bg-cream p-1">
                       {[
@@ -1451,49 +1532,81 @@ export default function Home() {
                 </div>
               )}
 
-              {/* ================= VISITOR VIEW ================= */}
+              {/* ================= SHARED LINK: CHOOSE YOUR NAME ================= */}
               {exchange.role === "visitor" && (
-                <div className="mx-auto max-w-xl rounded-3xl border border-stone-200/90 bg-white/90 p-6 text-center shadow-sm backdrop-blur sm:p-8">
-                  <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-gold-soft text-pine">
-                    <LockKeyhole size={22} />
+                <div className="mx-auto max-w-2xl rounded-3xl border border-stone-200/90 bg-white/90 p-6 shadow-sm backdrop-blur sm:p-7">
+                  <div className="text-center">
+                    <div className="mx-auto mb-2.5 flex h-12 w-12 items-center justify-center rounded-full bg-holly-soft text-holly">
+                      <UserCheck size={22} />
+                    </div>
+                    <h2 className="font-display text-3xl text-pine-dark">
+                      Who are you?
+                    </h2>
+                    <p className="mt-1 text-sm text-stone-500">
+                      Tap your name below to {exchange.event.status === "drawn" ? "reveal your Secret Santa match and update your wishlist." : "add gift ideas to your wishlist."}
+                    </p>
                   </div>
-                  <h2 className="font-display text-3xl text-pine-dark">
-                    {exchange.event.status === "drawn"
-                      ? "Names have been drawn!"
-                      : "This exchange is getting ready"}
-                  </h2>
-                  <p className="mt-2 text-sm text-stone-500">
-                    To see your Secret Santa match and manage your wishlist, open the personal link sent by your organizer—or paste it below.
-                  </p>
 
-                  <div className="mt-4 flex flex-wrap justify-center gap-1.5">
-                    {exchange.participants.map((person) => (
-                      <span
-                        key={person.id}
-                        className="rounded-full bg-cream px-3 py-1 text-xs font-bold text-stone-700"
+                  {/* Name Grid */}
+                  <div className="nice-scroll mt-5 grid max-h-[240px] grid-cols-2 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-3">
+                    {exchange.participants.map((person) => {
+                      const isSelected = selectedCandidate?.id === person.id;
+                      return (
+                        <motion.button
+                          key={person.id}
+                          type="button"
+                          whileHover={{ y: -2 }}
+                          whileTap={{ scale: 0.98 }}
+                          onClick={() => setSelectedCandidate(person)}
+                          className={`flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-3 text-left text-sm font-bold transition ${
+                            isSelected
+                              ? "border-holly bg-holly-soft text-holly-dark shadow-sm ring-2 ring-holly/20"
+                              : "border-stone-200 bg-snow text-stone-800 hover:border-pine/40 hover:bg-pine-soft/40"
+                          }`}
+                        >
+                          <span className="truncate">{person.name}</span>
+                          <ChevronRight size={15} className={isSelected ? "text-holly" : "text-stone-400"} />
+                        </motion.button>
+                      );
+                    })}
+                  </div>
+
+                  {/* 1-Click Confirmation Box to avoid accidental peeking */}
+                  <AnimatePresence>
+                    {selectedCandidate && (
+                      <motion.div
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: 6 }}
+                        className="mt-4 flex flex-col items-center justify-between gap-3 rounded-2xl border border-gold/40 bg-gold-soft/75 p-4 text-center sm:flex-row sm:text-left"
                       >
-                        {person.name}
-                      </span>
-                    ))}
-                  </div>
-
-                  <form
-                    onSubmit={openFromInput}
-                    className="mt-5 flex flex-col gap-2 sm:flex-row"
-                  >
-                    <input
-                      value={codeInput}
-                      onChange={(e) => setCodeInput(e.target.value)}
-                      placeholder="Paste your private invite link..."
-                      className="flex-1 rounded-xl border border-stone-200 bg-snow px-3.5 py-2.5 text-sm font-semibold outline-none focus:border-pine"
-                    />
-                    <button
-                      type="submit"
-                      className="rounded-xl bg-pine px-4 py-2.5 text-xs font-extrabold text-white transition hover:bg-pine-dark"
-                    >
-                      Unlock View
-                    </button>
-                  </form>
+                        <div className="text-xs text-stone-700">
+                          <strong className="text-sm text-pine-dark">Continue as {selectedCandidate.name}?</strong>
+                          <p className="mt-0.5 text-stone-600">
+                            Please only open your own name so you don&apos;t spoil someone else&apos;s secret!
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedCandidate(null)}
+                            className="rounded-xl px-3 py-2 text-xs font-bold text-stone-500 hover:bg-white/70"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void selectSelf(selectedCandidate)}
+                            className="shimmer-sweep inline-flex items-center gap-1.5 rounded-xl bg-pine px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-pine-dark disabled:opacity-60"
+                          >
+                            {busy ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />}
+                            Yes, I&apos;m {selectedCandidate.name}
+                          </button>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
               )}
             </motion.section>
