@@ -1,0 +1,38 @@
+# Merrymaker
+
+A private, account-free Christmas gift exchange built with Next.js, TypeScript, Tailwind CSS, Framer Motion, and Supabase.
+
+## Get started
+
+1. Install Node.js 18.18 or newer.
+2. Create a Supabase project.
+3. In the Supabase SQL editor, run [`supabase/schema.sql`](./supabase/schema.sql).
+4. Copy `.env.example` to `.env.local`, then set the Supabase project URL and **service role** key. Keep the service role key server-only; never rename it to a `NEXT_PUBLIC_` variable.
+5. Install dependencies and start the app:
+
+   ```sh
+   npm install
+   npm run dev
+   ```
+
+6. Visit `http://localhost:3000`.
+
+The app's API uses the Supabase service role on the server. Row-level security is enabled without public policies, and event, participant, and wishlist data is never queried directly from the browser. Wishlist photos are stored in the private `wishlist-images` bucket and exposed using short-lived signed URLs.
+
+## Sharing and privacy
+
+- The event code or public event link shows the event name, guest list, and draw status only.
+- The organizer link is a private capability link. Anyone holding it can edit participants, draw or reset names, so keep it private.
+- Every participant gets an individual invitation link. Its random access token is stored as a hash in Supabase; only that participant's link can reveal their recipient and the recipient's wishlist.
+- Organizer and participant invitation links are shown when created. The organizer's browser keeps participant links locally so they can be copied again later on that device. Send each participant their link directly.
+- If an organizer link or participant link is lost, create a replacement exchange or contact the organizer; stored token hashes cannot be recovered.
+
+## Project layout
+
+- `src/app/page.tsx` — responsive event setup, organizer and participant experiences.
+- `src/app/api/events/` — server-side event, draw, wishlist, and private image endpoints.
+- `src/lib/server.ts` — server-only Supabase and token helpers.
+- `src/app/globals.css` — theme, responsive layout, and print styles.
+- `supabase/schema.sql` — database, storage bucket, security policies, and atomic draw routines.
+
+The exchange needs at least two participants. Participant names are locked after the draw; the organizer can explicitly reset the draw to make changes.
