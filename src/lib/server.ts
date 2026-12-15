@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 
 export function supabase() {
@@ -72,10 +72,25 @@ export async function signedWishlist(eventId: string, participantId: string) {
 }
 
 export function apiError(error: unknown) {
-  console.error(error);
-  const message = error instanceof Error ? error.message : "The request could not be completed.";
-  const status = message.includes("not configured") ? 503 : 500;
-  return Response.json({ error: message }, { status });
+  const requestId = randomUUID();
+  const message = error instanceof Error
+    ? error.message
+    : error && typeof error === "object" && "message" in error && typeof error.message === "string"
+      ? error.message
+      : "Unknown server error";
+  const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+  console.error("[api] request failed", { requestId, message, code, error });
+
+  if (message.includes("not configured")) {
+    return Response.json({
+      error: "Supabase server configuration is missing. Set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Vercel, then redeploy.",
+      requestId,
+    }, { status: 503 });
+  }
+  return Response.json({
+    error: `The server couldn't complete this request. Check /api/health and Vercel function logs (reference ${requestId}).`,
+    requestId,
+  }, { status: 500 });
 }
 
 export function validHttpUrl(value: unknown): value is string {

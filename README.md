@@ -7,17 +7,25 @@ A private, account-free Christmas gift exchange built with Next.js, TypeScript, 
 1. Install Node.js 18.18 or newer.
 2. Create a Supabase project.
 3. In the Supabase SQL editor, run [`supabase/schema.sql`](./supabase/schema.sql).
-4. Copy `.env.example` to `.env.local`, then set the Supabase project URL and **service role** key. Keep the service role key server-only; never rename it to a `NEXT_PUBLIC_` variable.
-5. Install dependencies and start the app:
+4. For local development, copy `.env.example` to `.env.local` and set both values. Keep the service role key server-only; never rename it to a `NEXT_PUBLIC_` variable.
+5. In Vercel, open the project's **Settings → Environment Variables** and add:
+   - `NEXT_PUBLIC_SUPABASE_URL` — the project URL from Supabase **Project Settings → API**.
+   - `SUPABASE_SERVICE_ROLE_KEY` — the service-role/secret key from Supabase **Project Settings → API Keys**. This is a server secret; do not use the anon/publishable key here or expose it in browser code.
+   
+   Apply them to the environments you use (Production, Preview, and/or Development), then redeploy so the deployment receives the new values.
+6. Open `https://<your-vercel-domain>/api/health`. It checks that the environment variables, database tables, and private image bucket are available. Fix any reported check before creating an exchange.
+7. Install dependencies and start the app locally:
 
    ```sh
    npm install
    npm run dev
    ```
 
-6. Visit `http://localhost:3000`.
+8. Visit `http://localhost:3000`.
 
 The app's API uses the Supabase service role on the server. Row-level security is enabled without public policies, and event, participant, and wishlist data is never queried directly from the browser. Wishlist photos are stored in the private `wishlist-images` bucket and exposed using short-lived signed URLs.
+
+Unexpected API failures are logged in Vercel under **Logs → Functions**. The app displays a request reference with server errors so you can match the message to a log entry. The health endpoint never returns environment variable values or database contents.
 
 ## Sharing and privacy
 
