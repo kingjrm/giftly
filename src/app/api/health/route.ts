@@ -30,10 +30,15 @@ export async function GET() {
 
   const tables = ["events", "participants", "wishlist_items"];
   const tableResults = await Promise.all(tables.map(async (table) => {
-    const { error } = await db.from(table).select("*", { head: true, count: "exact" }).limit(0);
+    const { error } = await db.from(table).select("id").limit(1);
     if (error) {
-      console.error("[health] table check failed", { table, code: error.code, message: error.message });
-      return [table, { ok: false, message: `Table check failed (${error.code || "database error"}). Run supabase/schema.sql in the Supabase SQL Editor.` }] as const;
+      console.error("[health] table check failed", {
+        table,
+        name: error.name,
+        code: error.code,
+        message: error.message,
+      });
+      return [table, { ok: false, message: `Could not query this table (${error.code || error.name || "database error"}).` }] as const;
     }
     return [table, { ok: true, message: "Table is accessible." }] as const;
   }));
