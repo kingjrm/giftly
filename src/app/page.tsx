@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -152,6 +152,13 @@ export default function Home() {
   const [editingWishId, setEditingWishId] = useState<string | null>(null);
   const [showWishModal, setShowWishModal] = useState(false);
   const [selectedCandidate, setSelectedCandidate] = useState<Person | null>(null);
+  const [liveConnected, setLiveConnected] = useState(false);
+  const refreshingRef = useRef(false);
+  const exchangeRef = useRef<Exchange | null>(null);
+
+  useEffect(() => {
+    exchangeRef.current = exchange;
+  }, [exchange]);
 
   const loadExchange = useCallback(async (eventCode: string, participantToken = "", managerToken = "") => {
     setBusy(true);
@@ -206,20 +213,131 @@ export default function Home() {
     }
   }, []);
 
-  useEffect(() => {
+  const syncFromLocation = useCallback(() => {
     const params = new URLSearchParams(window.location.search);
     const eventCode = params.get("event");
     const participantToken = params.get("access") || "";
     const managerToken = params.get("organizer") || "";
     if (eventCode) {
       void loadExchange(eventCode, participantToken, managerToken);
+    } else {
+      setExchange(null);
+      setError("");
+      setNotice("");
+      setCodeInput("");
+      setAccessToken("");
+      setOrganizerToken("");
+      setSelectedCandidate(null);
+      setShowEditEventModal(false);
+      setShowShareModal(false);
+      setShowWishModal(false);
     }
   }, [loadExchange]);
 
-  const updateQuery = (eventCode: string, values: Record<string, string>) => {
+  useEffect(() => {
+    syncFromLocation();
+    window.addEventListener("popstate", syncFromLocation);
+    return () => window.removeEventListener("popstate", syncFromLocation);
+  }, [syncFromLocation]);
+
+  const refreshExchange = useCallback(async () => {
+    const active = exchangeRef.current;
+    if (!active || refreshingRef.current) return;
+    refreshingRef.current = true;
+    try {
+      const token = organizerToken || accessToken || undefined;
+      const data: Exchange = await requestJson(
+        `/api/events/${encodeURIComponent(active.event.code)}`,
+        token,
+      );
+
+      // Handle organizer unlocking this participant while they were viewing
+      if (active.role === "participant" && data.role === "visitor") {
+        try {
+          window.localStorage.removeItem(`merrymaker-access-${data.event.code}`);
+        } catch {
+          // Ignore
+        }
+        setAccessToken("");
+        window.history.replaceState({}, "", `${window.location.pathname}?event=${encodeURIComponent(data.event.code)}`);
+        setNotice("Your name was unlocked by the organizer. Please pick your name again.");
+      }
+
+      // Notify & flip participant view automatically when draw happens or resets
+      if (data.role === "participant") {
+        if (active.event.status === "setup" && data.event.status === "drawn") {
+          setParticipantTab("match");
+          setMatchRevealed(false);
+          setNotice("Names were just drawn! Tap to unwrap your Secret Santa!");
+        } else if (active.event.status === "drawn" && data.event.status === "setup") {
+          setMatchRevealed(false);
+          setParticipantTab("wishlist");
+          setNotice("The organizer reset the draw.");
+        }
+      }
+
+      setExchange(data);
+
+      // Keep open identity-confirm modal synced if someone else claimed that name
+      setSelectedCandidate((current) =>
+        current ? data.participants.find((p) => p.id === current.id) ?? null : null,
+      );
+    } catch {
+      // Ignore transient background refresh errors
+    } finally {
+      refreshingRef.current = false;
+    }
+  }, [accessToken, organizerToken]);
+
+  useEffect(() => {
+    const eventCode = exchange?.event.code;
+    if (!eventCode) {
+      setLiveConnected(false);
+      return;
+    }
+
+    const source = new EventSource(`/api/events/${encodeURIComponent(eventCode)}/stream`);
+    source.addEventListener("ready", () => setLiveConnected(true));
+    source.addEventListener("update", () => {
+      setLiveConnected(true);
+      void refreshExchange();
+    });
+    source.onerror = () => {
+      setLiveConnected(false);
+    };
+
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "visible") {
+        void refreshExchange();
+      }
+    };
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+
+    // Light fallback sync for multi-instance serverless environments
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible" && !drawing) {
+        void refreshExchange();
+      }
+    }, 4000);
+
+    return () => {
+      source.close();
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+      window.clearInterval(interval);
+    };
+  }, [exchange?.event.code, drawing, refreshExchange]);
+
+  const updateQuery = (eventCode: string, values: Record<string, string>, mode: "push" | "replace" = "push") => {
     const cleaned = Object.fromEntries(Object.entries(values).filter(([, v]) => Boolean(v)));
     const params = new URLSearchParams({ event: eventCode, ...cleaned });
-    window.history.replaceState({}, "", `${window.location.pathname}?${params.toString()}`);
+    const nextUrl = `${window.location.pathname}?${params.toString()}`;
+    if (mode === "replace") {
+      window.history.replaceState({}, "", nextUrl);
+    } else if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+      window.history.pushState({}, "", nextUrl);
+    }
   };
 
   const resetToHome = () => {
@@ -233,7 +351,9 @@ export default function Home() {
     setShowEditEventModal(false);
     setShowShareModal(false);
     setShowWishModal(false);
-    window.history.replaceState({}, "", window.location.pathname);
+    if (window.location.search) {
+      window.history.pushState({}, "", window.location.pathname);
+    }
   };
 
   const markCopied = (key: string) => {
@@ -364,7 +484,7 @@ export default function Home() {
         // Ignore
       }
       setSelectedCandidate(null);
-      updateQuery(exchange.event.code, { access: result.accessToken });
+      updateQuery(exchange.event.code, { access: result.accessToken }, "replace");
       await loadExchange(exchange.event.code, result.accessToken, "");
       setNotice(`Locked to ${person.name}! Save or bookmark this page to keep access.`);
     } catch (caught) {
@@ -864,15 +984,28 @@ export default function Home() {
                   </div>
                 </div>
 
-                <div
-                  className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-extrabold sm:text-xs ${
-                    exchange.event.status === "drawn"
-                      ? "bg-pine-soft text-pine-dark"
-                      : "bg-gold-soft text-amber-900"
-                  }`}
-                >
-                  {exchange.event.status === "drawn" ? <Check size={13} /> : <Sparkles size={13} />}
-                  {exchange.event.status === "drawn" ? "Drawn" : "Setup"}
+                <div className="flex items-center gap-1.5">
+                  <span
+                    title={liveConnected ? "Live updates active" : "Syncing updates"}
+                    className="no-print inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-snow px-2.5 py-1 text-[11px] font-bold text-stone-600"
+                  >
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        liveConnected ? "animate-pulse bg-emerald-500" : "bg-amber-400"
+                      }`}
+                    />
+                    Live
+                  </span>
+                  <div
+                    className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-extrabold sm:text-xs ${
+                      exchange.event.status === "drawn"
+                        ? "bg-pine-soft text-pine-dark"
+                        : "bg-gold-soft text-amber-900"
+                    }`}
+                  >
+                    {exchange.event.status === "drawn" ? <Check size={13} /> : <Sparkles size={13} />}
+                    {exchange.event.status === "drawn" ? "Drawn" : "Setup"}
+                  </div>
                 </div>
               </div>
 

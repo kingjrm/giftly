@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { publishEventUpdate } from "@/lib/realtime";
 import {
   apiError, bearer, getEvent, hashToken, newToken, participantForToken, signedWishlist, supabase,
 } from "@/lib/server";
@@ -68,6 +69,7 @@ export async function PATCH(request: Request, { params }: Params) {
         .maybeSingle();
       if (error) throw error;
       if (!updated) return Response.json({ error: "Participant not found." }, { status: 404 });
+      publishEventUpdate(code);
       return Response.json({ participantLink: { name: updated.name, token: freshToken } });
     }
     if (event.status !== "setup") {
@@ -96,6 +98,7 @@ export async function PATCH(request: Request, { params }: Params) {
       });
       if (error?.code === "23505") return Response.json({ error: "That name is already on the list." }, { status: 409 });
       if (error) throw error;
+      publishEventUpdate(code);
       return Response.json({ participantLink: { name: personName, token: accessToken } });
     } else if (body.action === "edit" || body.action === "remove") {
       if (body.action === "remove") {
@@ -129,6 +132,7 @@ export async function PATCH(request: Request, { params }: Params) {
     } else {
       return Response.json({ error: "Unknown event update." }, { status: 400 });
     }
+    publishEventUpdate(code);
     return Response.json({ ok: true });
   } catch (error) {
     return apiError(error);

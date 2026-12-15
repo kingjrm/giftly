@@ -1,4 +1,5 @@
 import { randomInt } from "node:crypto";
+import { publishEventUpdate } from "@/lib/realtime";
 import { apiError, bearer, getEvent, hashToken, supabase } from "@/lib/server";
 
 type Params = { params: Promise<{ code: string }> };
@@ -42,6 +43,7 @@ export async function POST(request: Request, { params }: Params) {
       p_assignments: ids.map((personId, index) => ({ participant_id: personId, recipient_id: recipients[index] })),
     });
     if (drawError) throw drawError;
+    publishEventUpdate(code);
     return Response.json({ status: "drawn" });
   } catch (error) {
     return apiError(error);

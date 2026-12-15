@@ -1,3 +1,4 @@
+import { publishEventUpdate } from "@/lib/realtime";
 import { apiError, bearer, getEvent, hashToken, supabase } from "@/lib/server";
 
 type Params = { params: Promise<{ code: string }> };
@@ -12,6 +13,7 @@ export async function POST(request: Request, { params }: Params) {
     }
     const { error } = await supabase().rpc("reset_secret_santa_draw", { p_event_id: event.id });
     if (error) throw error;
+    publishEventUpdate(code);
     return Response.json({ status: "setup" });
   } catch (error) {
     return apiError(error);

@@ -1,3 +1,4 @@
+import { publishEventUpdate } from "@/lib/realtime";
 import {
   apiError, bearer, getEvent, participantForToken, signedWishlist, supabase, validHttpUrl,
 } from "@/lib/server";
@@ -47,6 +48,7 @@ export async function POST(request: Request, { params }: Params) {
       image_path: item.imagePath,
     });
     if (error) throw error;
+    publishEventUpdate(code);
     return Response.json({ items: await signedWishlist(access.event.id, access.participant.id) }, { status: 201 });
   } catch (error) {
     return apiError(error);
@@ -79,6 +81,7 @@ export async function PATCH(request: Request, { params }: Params) {
       const { error: storageError } = await db.storage.from("wishlist-images").remove([oldItem.image_path]);
       if (storageError) throw storageError;
     }
+    publishEventUpdate(code);
     return Response.json({ items: await signedWishlist(access.event.id, access.participant.id) });
   } catch (error) {
     return apiError(error);
@@ -103,6 +106,7 @@ export async function DELETE(request: Request, { params }: Params) {
       const { error: storageError } = await db.storage.from("wishlist-images").remove([item.image_path]);
       if (storageError) throw storageError;
     }
+    publishEventUpdate(code);
     return Response.json({ items: await signedWishlist(access.event.id, access.participant.id) });
   } catch (error) {
     return apiError(error);

@@ -1,3 +1,4 @@
+import { publishEventUpdate } from "@/lib/realtime";
 import { apiError, getEvent, hashToken, newToken, supabase } from "@/lib/server";
 
 type Params = { params: Promise<{ code: string }> };
@@ -47,6 +48,7 @@ export async function POST(request: Request, { params }: Params) {
       return Response.json({ error: "That participant was not found in this exchange." }, { status: 404 });
     }
 
+    publishEventUpdate(code);
     return Response.json({ accessToken, participant: claimed });
   } catch (error) {
     return apiError(error);
